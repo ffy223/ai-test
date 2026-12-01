@@ -48,6 +48,48 @@ python server/app.py
 
 > 密钥只读取 `.env.local`（已在 `.gitignore` 中），不会进入数据库或 Git。
 
+## 接入 CyberStrikeAI（可选，外部服务）
+
+本仓库**不包含** CyberStrikeAI 源码或部署文件，只保留接入客户端（`server/cyberstrike_client.py`）。CyberStrikeAI 是独立部署的第三方开源项目：
+
+- 上游：<https://github.com/Ed1s0nZ/CyberStrikeAI>（Apache-2.0）
+- 建议固定上游 release/tag 或 commit，并在部署记录中注明版本，便于升级与回滚。
+- 如需在本仓库锁定版本，可使用 submodule（只保存指针，不复制源码）：
+
+  ```bash
+  git submodule add https://github.com/Ed1s0nZ/CyberStrikeAI.git third_party/CyberStrikeAI
+  ```
+
+  按 Apache-2.0 再分发时请保留上游 LICENSE/NOTICE。
+
+### 网络与部署要求
+
+- 本平台需要能访问 CyberStrikeAI 的 HTTPS 端口（默认 `https://<host>:8080`；自签名证书由客户端跳过校验）。
+- CyberStrikeAI 需要能访问被扫描目标。
+- 公网 CyberStrikeAI 无法访问 `127.0.0.1`/内网目标。需要：
+  - 把应用 URL 改为公网可达的隧道/映射地址；或
+  - 配置 VPN/隧道后，在「系统设置」勾选「允许公网 CyberStrike 扫描内网/本机目标」。
+- 本机/内网部署 CyberStrikeAI 时，可在设置页填写「本机目标镜像地址」，把 `127.0.0.1`/`localhost` 改写成虚拟机可访问的宿主地址；公网实例请留空。
+
+### 平台内配置
+
+「系统设置 → CyberStrikeAI 漏洞扫描平台配置」：
+
+| 项 | 说明 |
+|---|---|
+| 服务地址 | `https://<host>:8080`，不要带路径 |
+| 管理账号/密码 | 密码写入 `.env.local` 的 `CS_PASSWORD`，不落数据库 |
+| 单次扫描超时 | 60~1800 秒 |
+| 快速模式 | 限制扫描范围与工具轮次，适合批量 |
+| 本机目标镜像地址 | 仅本机/内网部署时使用；公网实例留空 |
+| 允许公网扫描内网目标 | 默认关闭；仅在已配置 VPN/隧道时开启 |
+
+扫描在后台任务中执行：单站点扫描与手动同步均可在关闭页面后继续，前端通过任务状态/日志轮询结果。结果按本次 `conversation_id` 精确回拉；Agent 未完成时保留已导入的部分结果，但不做“已修复”判定。
+
+### 不要提交的内容
+
+CyberStrikeAI 部署目录中的 `config.yaml`（含 API Key）、`data/conversations.db`、`chat_uploads/`、`tmp/`、日志与二进制**不要提交到本仓库**。本仓库 `.gitignore` 已排除本地数据库、日志、上传文件与 `.env.local`。
+
 ## 目录结构
 
 ```
@@ -67,9 +109,18 @@ ai-test-personal/
 ├── static/                 # 前端静态资源
 ├── db_init.sql             # 数据表与种子数据
 ├── deploy/                 # systemd / nginx / gunicorn 示例
+├── tests/                  # 离线/接口测试（无需启动 CyberStrike）
 ├── .env.example
 └── requirements.txt
 ```
+
+## 运行测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+测试使用临时数据库与本地假 CyberStrike 服务，不会访问真实目标，也不需要填写真实密钥。
 
 ## 安全说明
 
