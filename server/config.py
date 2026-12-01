@@ -53,6 +53,10 @@ def save_env_local(kv):
         out.append(str(k) + "=" + str(v))
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(chr(10).join(out) + chr(10))
+    try:
+        os.chmod(path, 0o600)   # 仅当前用户可读写（Linux 生效；Windows 忽略）
+    except Exception:
+        pass
 
 
 _load_local_env()

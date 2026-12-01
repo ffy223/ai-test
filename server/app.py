@@ -780,7 +780,9 @@ def api_app_detect(aid):
     return jsonify({"code": 0, "data": {"new_vuln_count": len(new_ids), "vuln_ids": new_ids}})
 
 
-# CyberStrikeAI 漏洞扫描：调用外部 CyberStrikeAI 平台对单个应用（网站）执行 AI Agent 扫描
+# CyberStrikeAI 漏洞扫描：对单个应用（网站）执行 AI Agent 扫描。
+# 扫描可能持续 3~30 分钟，不能同步阻塞 HTTP 请求（生产 gunicorn/nginx 默认 120s 超时会直接断开），
+# 因此统一走 detect_jobs 后台任务，前端轮询任务状态与日志。
 @app.route("/api/apps/<int:aid>/cyberstrike-scan", methods=["POST"])
 def api_app_cyberstrike_scan(aid):
     app_row = m.get_app(aid)
@@ -788,36 +790,124 @@ def api_app_cyberstrike_scan(aid):
         return jsonify({"code": 1, "msg": "应用不存在"}), 404
     if not (app_row.get("url") or "").strip():
         return jsonify({"code": 1, "msg": "应用未配置 URL，无法扫描"}), 400
-    # 清空该应用实时日志，避免混入上一次检测/扫描记录
+    # 前置检查：服务不可用时立即返回，避免创建注定失败的任务
+    try:
+        cyberstrike_client.test_connection()
+    except Exception as e:
+        return jsonify({"code": 1, "msg": "CyberStrikeAI 不可用：" + str(e)}), 400
+    _apply_cs_scan_timeout()
     with DETECT_LOG_LOCK:
         DETECT_LOG[aid] = []
-    cs_start = now_str()
-    _log(aid, "[CyberStrikeAI] 开始扫描：" + app_row["url"])
+    jid = m.create_detect_job("CyberStrike：%s" % ((app_row.get("name") or "应用")[:40]),
+                              [aid], [], True)
+    # 先登记为活动任务，关闭“线程尚未启动时被列表接口误判为已中断”的竞态窗口
+    _DETECT_JOB_ACTIVE.add(jid)
     try:
-        imported = cyberstrike_client.run_website_scan(
-            app_row, log_cb=lambda msg: _log(aid, "[CyberStrikeAI] " + msg))
-    except Exception as e:
-        _log(aid, "[CyberStrikeAI] 扫描失败：" + str(e))
-        return jsonify({"code": 1, "msg": str(e)}), 500
-    m.update_app(aid, {"last_detected_at": now_str()})
-    try:
-        fixed_n = m.mark_absent_as_fixed(aid, ["cyberstrike"], cs_start)
-        if fixed_n:
-            _log(aid, "[CyberStrikeAI] 本次未再出现的漏洞标记为已修复：" + str(fixed_n) + " 个")
+        threading.Thread(target=_run_detect_job,
+                         args=(jid, [aid], [], True, "", "", 1, None),
+                         daemon=True).start()
     except Exception:
-        pass
-    _log(aid, "[CyberStrikeAI] 扫描结束")
-    return jsonify({"code": 0, "data": {"new_vuln_count": imported}})
+        _DETECT_JOB_ACTIVE.discard(jid)
+        m.update_detect_job(jid, status="failed", error="后台线程启动失败",
+                            finished_at=now_str())
+        raise
+    return jsonify({"code": 0, "data": {"job_id": jid, "status": "running"}})
 
 
-# 同步 CyberStrike 漏洞库里能匹配到本平台应用的漏洞（用于控制台直接扫描后的回拉）
+# ---------------- CyberStrike 手动同步（后台执行 + 状态轮询） ----------------
+_CS_SYNC_STATE_KEY = "cs_sync_state"
+_CS_SYNC_LOCK = threading.Lock()
+_CS_SYNC_ACTIVE = False
+
+
+def _cs_sync_state():
+    raw = m.get_setting(_CS_SYNC_STATE_KEY, "") or ""
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _cs_sync_set_state(**kw):
+    st = _cs_sync_state()
+    st.update(kw)
+    st["updated_at"] = now_str()
+    m.set_settings({_CS_SYNC_STATE_KEY: json.dumps(st, ensure_ascii=False)})
+    return st
+
+
+def _cs_sync_stale(st):
+    """进程重启/异常退出后遗留的 running 状态视为失效，避免永远同步不了。"""
+    pid = st.get("pid")
+    if pid:
+        try:
+            if int(pid) != os.getpid():
+                return True
+        except Exception:
+            pass
+    try:
+        started = datetime.strptime(st.get("started_at") or "", "%Y-%m-%d %H:%M:%S")
+        return (datetime.now() - started).total_seconds() > 2 * 3600
+    except Exception:
+        return True
+
+
+def _cs_sync_worker():
+    global _CS_SYNC_ACTIVE
+
+    def log(msg):
+        st = _cs_sync_state()
+        logs = (st.get("logs") or [])[-199:]
+        logs.append(msg)
+        _cs_sync_set_state(logs=logs)
+
+    try:
+        r = cyberstrike_client.sync_vulnerabilities(log_cb=log)
+        st = _cs_sync_state()
+        _cs_sync_set_state(status="done", result=r, error="",
+                           finished_at=now_str(), logs=(st.get("logs") or [])[-200:])
+    except Exception as e:
+        log("同步失败：" + str(e))
+        st = _cs_sync_state()
+        _cs_sync_set_state(status="failed", error=str(e),
+                           finished_at=now_str(), logs=(st.get("logs") or [])[-200:])
+    finally:
+        with _CS_SYNC_LOCK:
+            _CS_SYNC_ACTIVE = False
+
+
 @app.route("/api/cyberstrike/sync", methods=["POST"])
 def api_cyberstrike_sync():
+    global _CS_SYNC_ACTIVE
+    st = _cs_sync_state()
+    if st.get("status") == "running" and not _cs_sync_stale(st):
+        return jsonify({"code": 1, "msg": "已有同步任务在运行，请稍候"}), 409
+    with _CS_SYNC_LOCK:
+        if _CS_SYNC_ACTIVE:
+            return jsonify({"code": 1, "msg": "已有同步任务在运行，请稍候"}), 409
+        _CS_SYNC_ACTIVE = True
     try:
-        r = cyberstrike_client.sync_vulnerabilities()
-    except Exception as e:
-        return jsonify({"code": 1, "msg": str(e)}), 500
-    return jsonify({"code": 0, "data": r})
+        _cs_sync_set_state(status="running", started_at=now_str(), pid=os.getpid(),
+                           logs=[], result=None, error="", finished_at="")
+        threading.Thread(target=_cs_sync_worker, daemon=True).start()
+    except Exception:
+        with _CS_SYNC_LOCK:
+            _CS_SYNC_ACTIVE = False
+        raise
+    return jsonify({"code": 0, "data": {"status": "running"}})
+
+
+@app.route("/api/cyberstrike/sync/status", methods=["GET"])
+def api_cyberstrike_sync_status():
+    st = _cs_sync_state()
+    if st.get("status") == "running" and _cs_sync_stale(st):
+        st = _cs_sync_set_state(status="interrupted",
+                                error="服务重启或进程退出，同步任务已中断",
+                                finished_at=now_str())
+    return jsonify({"code": 0, "data": st})
 
 
 # CyberStrikeAI 连接测试（供系统设置页使用）
@@ -1414,6 +1504,7 @@ def api_settings_get():
     # 不向前端返回任何密码/哈希字段
     for k in ("admin_password", "admin_password_hash", "session_epoch"):
         s.pop(k, None)
+    s.pop("cs_sync_state", None)   # 后台同步状态只在 /api/cyberstrike/sync/status 返回
     s["llm_providers"] = LLM_PROVIDERS
     # 不回传明文密钥：只给出掩码
     db_llm = s.pop("llm_api_key", "") or ""
@@ -1462,9 +1553,11 @@ def api_settings_put():
         pairs["cs_password"] = ""
 
     for k, v in data.items():
-        if k in ("llm_api_key", "cs_password", "admin_password", "admin_password_hash", "session_epoch"):
+        if k in ("llm_api_key", "cs_password", "admin_password", "admin_password_hash",
+                 "session_epoch", "cs_sync_state"):
             continue
-        if k in ("cs_base_url", "cs_username", "cs_scan_timeout", "llm_base_url", "llm_model") and str(v or "").strip() == "":
+        if k in ("cs_base_url", "cs_username", "cs_scan_timeout", "cs_local_target_ip",
+                 "llm_base_url", "llm_model") and str(v or "").strip() == "":
             continue
         pairs[k] = v
     # Base URL 归一：去掉尾部斜杠；DeepSeek 缺 /v1 时自动补上（常见误填）
@@ -2534,6 +2627,8 @@ def api_scan_jobs_create():
     scan_limit = max(1, min(scan_limit, CS_BATCH_LIMIT))
     fast_mode = body.get("fast_mode")
     fast_mode = None if fast_mode is None else bool(fast_mode)
+    if auto_scan:
+        _apply_cs_scan_timeout()
     jid = m.create_job(body.get("name") or "", raw)
     threading.Thread(target=_run_job, args=(jid, items, auto_import, auto_scan, scan_limit, fast_mode,
                                             bool(body.get("register_site"))),
@@ -2771,6 +2866,10 @@ def _run_job(jid, items, auto_import, auto_scan, scan_limit, fast_mode=None, reg
                         vuln_count += n
                         scanned += 1
                         log("  扫描完成，新增漏洞 %d 个" % n)
+                    except cyberstrike_client.ScanIncompleteError as e:
+                        vuln_count += getattr(e, "imported", 0)
+                        scanned += 1
+                        log("  扫描未完成：%s" % e)
                     except Exception as e:
                         scanned += 1
                         log("  扫描失败：%s" % e)
@@ -2815,6 +2914,16 @@ CS_SCAN_TIMEOUT = 900
 CS_BATCH_LIMIT = 7
 
 
+def _apply_cs_scan_timeout():
+    """从系统设置刷新 CyberStrike 单次扫描超时（批量与单站点扫描共用）。"""
+    global CS_SCAN_TIMEOUT
+    try:
+        CS_SCAN_TIMEOUT = max(60, min(int(m.get_setting("cs_scan_timeout", "900")), 1800))
+    except Exception:
+        CS_SCAN_TIMEOUT = 900
+    return CS_SCAN_TIMEOUT
+
+
 @app.route("/api/detect-jobs", methods=["POST"])
 def api_detect_jobs_create():
     body = request.get_json(force=True) or {}
@@ -2848,16 +2957,19 @@ def api_detect_jobs_create():
     cs_limit = max(1, min(cs_limit, CS_BATCH_LIMIT))
     fast_mode = body.get("fast_mode")
     fast_mode = None if fast_mode is None else bool(fast_mode)
-    # 允许通过设置项调整单次 CyberStrike 等待时长（默认 300s）
-    global CS_SCAN_TIMEOUT
-    try:
-        CS_SCAN_TIMEOUT = max(60, min(int(m.get_setting("cs_scan_timeout", "900")), 1800))
-    except Exception:
-        CS_SCAN_TIMEOUT = 300
+    # 允许通过设置项调整单次 CyberStrike 等待时长（默认 900s，范围 60~1800）
+    _apply_cs_scan_timeout()
     jid = m.create_detect_job(body.get("name") or "", app_ids, types, use_cs)
-    threading.Thread(target=_run_detect_job,
-                     args=(jid, app_ids, types, use_cs, username, password, cs_limit, fast_mode),
-                     daemon=True).start()
+    _DETECT_JOB_ACTIVE.add(jid)   # 关闭“线程尚未启动时被误判为已中断”的竞态窗口
+    try:
+        threading.Thread(target=_run_detect_job,
+                         args=(jid, app_ids, types, use_cs, username, password, cs_limit, fast_mode),
+                         daemon=True).start()
+    except Exception:
+        _DETECT_JOB_ACTIVE.discard(jid)
+        m.update_detect_job(jid, status="failed", error="后台线程启动失败",
+                            finished_at=now_str())
+        raise
     return jsonify({"code": 0, "data": {"job_id": jid, "total": len(app_ids)}})
 
 
@@ -2973,7 +3085,12 @@ def _run_detect_job(jid, app_ids, types, use_cs, username, password, cs_limit=CS
                         cs_start = now_str()
                         n += cyberstrike_client.run_website_scan(app_row, log_cb=log, agent_timeout=CS_SCAN_TIMEOUT, fast=fast_mode)
                         m.update_app(aid, {"last_detected_at": now_str()})
+                        # 只有扫描完整成功才做“本次未再出现＝已修复”判定
                         m.mark_absent_as_fixed(aid, ["cyberstrike"], cs_start)
+                    except cyberstrike_client.ScanIncompleteError as e:
+                        # 未完成（超时/Agent 未 finalize）：保留已导入的部分结果，但不做基线判定
+                        n += getattr(e, "imported", 0)
+                        log("  CyberStrike 扫描未完成：" + str(e))
                     except Exception as e:
                         log("  CyberStrike 扫描异常：" + str(e))
                     finally:

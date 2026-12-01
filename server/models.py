@@ -727,13 +727,24 @@ def create_vuln_ex(data):
                     break
     if existing:
         # 已存在则更新test_result和description
-        cur.execute(
-            "UPDATE vulnerabilities SET test_result=?, description=?, severity=?, last_seen_at=?, "
-            "state=CASE WHEN state='fixed' THEN 'reopened' ELSE state END, "
-            "reopened_at=CASE WHEN state='fixed' THEN ? ELSE reopened_at END WHERE id=?",
-            (data.get("test_result", ""), data.get("description", ""), data.get("severity", "中"),
-             now_str(), now_str(), existing["id"])
-        )
+        if data.get("keep_severity"):
+            # CyberStrike 每次重拉都会带上远端等级；保留人工调整过的等级，只在为空时补齐
+            cur.execute(
+                "UPDATE vulnerabilities SET test_result=?, description=?, "
+                "severity=COALESCE(NULLIF(severity,''), ?), last_seen_at=?, "
+                "state=CASE WHEN state='fixed' THEN 'reopened' ELSE state END, "
+                "reopened_at=CASE WHEN state='fixed' THEN ? ELSE reopened_at END WHERE id=?",
+                (data.get("test_result", ""), data.get("description", ""), data.get("severity", "中"),
+                 now_str(), now_str(), existing["id"])
+            )
+        else:
+            cur.execute(
+                "UPDATE vulnerabilities SET test_result=?, description=?, severity=?, last_seen_at=?, "
+                "state=CASE WHEN state='fixed' THEN 'reopened' ELSE state END, "
+                "reopened_at=CASE WHEN state='fixed' THEN ? ELSE reopened_at END WHERE id=?",
+                (data.get("test_result", ""), data.get("description", ""), data.get("severity", "中"),
+                 now_str(), now_str(), existing["id"])
+            )
         _append_api_path(conn, data.get("app_id"), data.get("target"))
         conn.commit()
         conn.close()
@@ -765,6 +776,29 @@ def create_vuln_ex(data):
     rid = cur.lastrowid
     conn.close()
     return rid, True
+
+
+def touch_vuln_seen(app_id, source_type, title, target=""):
+    """只刷新“本次仍然存在”的时间戳，不改变内容/等级。
+
+    用于导入时被质量过滤掉、但漏洞仍然存在的条目：刷新 last_seen_at 后，
+    mark_absent_as_fixed 才不会把它误判为“本次未出现＝已修复”。
+    返回命中的行数（0 表示库里本来就没有该条目）。
+    """
+    key = (title or "").strip()
+    if not app_id or not key:
+        return 0
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE vulnerabilities SET last_seen_at=?, "
+        "state=CASE WHEN state='fixed' THEN 'reopened' ELSE state END, "
+        "reopened_at=CASE WHEN state='fixed' THEN ? ELSE reopened_at END "
+        "WHERE app_id=? AND source_type=? AND COALESCE(NULLIF(test_question,''), title)=?",
+        (now_str(), now_str(), app_id, source_type, key))
+    n = cur.rowcount
+    conn.commit()
+    conn.close()
+    return n
 
 
 def create_vuln(data):

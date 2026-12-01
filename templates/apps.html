@@ -572,18 +572,45 @@ async function applyBackfill() {
 
 async function syncCsVulns() {
     if (!confirm('从 CyberStrike 漏洞库同步与本平台应用（主机+端口）匹配的漏洞？')) return;
-    toast('正在同步，请稍候...', 'info');
+    toast('正在启动后台同步，请稍候...', 'info');
     try {
-        const r = await api('/api/cyberstrike/sync', { method: 'POST' });
-        toast('同步完成：库内 ' + r.total + ' 条，匹配 ' + r.matched + '，新增 ' + r.imported +
-              '，已存在 ' + r.existing + '，未匹配 ' + r.unmatched +
-              (r.job_id ? '（已归入批次 #' + r.job_id + '）' : ''), r.imported ? 'success' : 'info');
-        await loadList();
-        // 同步后直接跳到报告页，查看全部 CyberStrike 漏洞（不按单批次过滤）
-        setTimeout(function () {
-            window.location.href = '/reports?source_type=cyberstrike';
-        }, 600);
-    } catch (e) { toast('同步失败：' + e.message, 'danger'); }
+        await api('/api/cyberstrike/sync', { method: 'POST', body: {} });
+    } catch (e) {
+        // 409 = 已有任务在跑，继续轮询即可
+        if (String(e.message || '').indexOf('运行') < 0) {
+            toast('同步启动失败：' + e.message, 'danger');
+            return;
+        }
+    }
+    const deadline = Date.now() + 30 * 60 * 1000;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        let st;
+        try {
+            st = await api('/api/cyberstrike/sync/status');
+        } catch (e) {
+            continue;
+        }
+        if (st.status === 'done') {
+            const r = st.result || {};
+            toast('同步完成：库内 ' + (r.total || 0) + ' 条，匹配 ' + (r.matched || 0) +
+                  '，新增 ' + (r.imported || 0) + '，已存在 ' + (r.existing || 0) +
+                  '，过滤低价值 ' + (r.skipped || 0) + '，状态跳过 ' + (r.status_skipped || 0) +
+                  '，未匹配 ' + (r.unmatched || 0) +
+                  (r.job_id ? '（已归入批次 #' + r.job_id + '）' : ''), r.imported ? 'success' : 'info');
+            await loadList();
+            // 同步后直接跳到报告页，查看全部 CyberStrike 漏洞（不按单批次过滤）
+            setTimeout(function () {
+                window.location.href = '/reports?source_type=cyberstrike';
+            }, 700);
+            return;
+        }
+        if (st.status === 'failed' || st.status === 'interrupted') {
+            toast('同步失败：' + (st.error || st.status), 'danger');
+            return;
+        }
+    }
+    toast('同步仍在后台执行，可稍后回本页查看结果', 'info');
 }
 
 function exportLedger() {
@@ -648,46 +675,57 @@ async function runCsDetect(id) {
     document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = true);
     document.getElementById('radar').style.display = 'block';
     const progEl = document.getElementById('batch-progress');
-    progEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>正在扫描...';
-    setProgress(5);
-    appendLog('开始 CyberStrikeAI 扫描...');
-    // 轮询实时日志；扫描耗时不确定，按新增日志条数推进进度条
-    let pollStop = false;
-    let seen = 0;
-    const poller = setInterval(async () => {
-        if (pollStop) return;
-        try {
-            const d = await api('/api/apps/' + id + '/detect-log');
-            const logs = d.logs || [];
-            const csLogs = logs.filter(l => l.msg.startsWith('[CyberStrikeAI]'));
-            csLogs.slice(seen).forEach(l => {
-                appendLog(l.msg.replace('[CyberStrikeAI] ', ''));
-                seen++;
-            });
-            if (seen) setProgress(Math.min(5 + seen * 5, 90));
-        } catch(e) {}
-    }, 800);
+    progEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>正在创建扫描任务...';
+    setProgress(3);
+    appendLog('正在创建 CyberStrikeAI 后台扫描任务...');
+    // 扫描改为后台任务，避免长请求被 nginx/gunicorn 120s 超时截断
+    let jid = 0;
     try {
         const r = await api('/api/apps/' + id + '/cyberstrike-scan', { method: 'POST', body: {} });
-        pollStop = true; clearInterval(poller);
-        try { const d = await api('/api/apps/' + id + '/detect-log'); (d.logs || []).forEach(l => { if (l.msg.startsWith('[CyberStrikeAI]')) appendLog(l.msg.replace('[CyberStrikeAI] ', '')); }); } catch(e) {}
-        setProgress(95);
-        const n = r.new_vuln_count || 0;
-        appendLog('✓ 扫描完成，导入 <b class="text-danger">' + n + '</b> 个漏洞');
-        progEl.innerHTML = '<div class="alert alert-success mt-2 mb-0">扫描完成！导入 <b>' + n + '</b> 个漏洞，正在打开漏洞清单...</div>';
-        document.getElementById('radar').style.display = 'none';
-        await loadList();
-        setProgress(100);
-        const app = allApps.find(a => a.id === id);
-        const name = app ? app.name : ('ID:' + id);
-        setTimeout(() => { showVulns(id, name); }, 800);
-    } catch(e) {
-        pollStop = true; clearInterval(poller);
-        appendLog('✗ 扫描失败：' + e.message);
-        progEl.innerHTML = '<div class="alert alert-danger">扫描失败：' + e.message + '</div>';
+        jid = r.job_id;
+        appendLog('任务已创建 #' + jid + '，后台扫描中，可关闭页面稍后查看结果...');
+    } catch (e) {
+        appendLog('✗ 创建任务失败：' + e.message);
+        progEl.innerHTML = '<div class="alert alert-danger">扫描启动失败：' + e.message + '</div>';
         document.getElementById('radar').style.display = 'none';
         document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = false);
+        return;
     }
+    const started = Date.now();
+    let seen = 0;
+    const timer = setInterval(async () => {
+        let job;
+        try {
+            job = await api('/api/detect-jobs/' + jid);
+        } catch (e) {
+            return;
+        }
+        const lines = String(job.log || '').split('\n').filter(Boolean);
+        if (lines.length < seen) seen = 0;   // 日志在服务端只保留最近 150 行
+        lines.slice(seen).forEach(l => appendLog(l));
+        seen = lines.length;
+        const done = job.done || 0, total = job.total || 1;
+        const elapsedMin = (Date.now() - started) / 60000;
+        setProgress(Math.min(90, 5 + (done / total) * 80 + Math.min(10, elapsedMin)));
+        if (['done', 'failed', 'stopped', 'interrupted'].indexOf(job.status) < 0) return;
+        clearInterval(timer);
+        document.getElementById('radar').style.display = 'none';
+        if (job.status === 'done') {
+            const n = job.vuln_count || 0;
+            appendLog('✓ 扫描完成，导入 <b class="text-danger">' + n + '</b> 个漏洞');
+            progEl.innerHTML = '<div class="alert alert-success mt-2 mb-0">扫描完成！导入 <b>' + n + '</b> 个漏洞，正在打开漏洞清单...</div>';
+            setProgress(100);
+            await loadList();
+            const app = allApps.find(a => a.id === id);
+            const name = app ? app.name : ('ID:' + id);
+            setTimeout(() => { showVulns(id, name); }, 800);
+        } else {
+            const msg = job.error || job.status;
+            appendLog('✗ 扫描未完成：' + msg);
+            progEl.innerHTML = '<div class="alert alert-warning">扫描未完成：' + msg + '（已导入的结果已保留，未做“已修复”判定）</div>';
+            document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = false);
+        }
+    }, 1200);
 }
 
 // ============ 批量检测 ============

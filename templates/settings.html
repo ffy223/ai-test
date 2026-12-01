@@ -51,6 +51,11 @@
                     <input id="cs_username" class="form-control" placeholder="admin">
                 </div>
                 <div class="mb-3">
+                    <label class="form-label">本机目标镜像地址（VMnet）</label>
+                    <input id="cs_local_target_ip" class="form-control" placeholder="192.168.98.1">
+                    <div class="small text-muted mt-1">目标为 127.0.0.1/localhost 时，在虚拟机内改写成该地址；公网实例请留空或填公网可达的隧道地址。</div>
+                </div>
+                <div class="mb-3">
                     <label class="form-label">管理密码</label>
                     <div class="form-check mb-1">
                         <input class="form-check-input" type="checkbox" id="cs_pw_change" onchange="document.getElementById('cs_password').disabled = !this.checked; if (!this.checked) document.getElementById('cs_password').value='';">
@@ -67,6 +72,18 @@
                     <input class="form-check-input" type="checkbox" id="cs_fast_mode" checked>
                     <label class="form-check-label" for="cs_fast_mode">
                         快速模式（限制扫描范围与工具调用轮次，适合批量；关闭后为深度扫描）
+                    </label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="cs_sync_auto_private">
+                    <label class="form-check-label" for="cs_sync_auto_private">
+                        手动同步时允许为内网/本机目标自动创建应用（默认关闭，避免资产库被污染）
+                    </label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="cs_allow_private_target">
+                    <label class="form-check-label" for="cs_allow_private_target">
+                        允许公网 CyberStrike 扫描内网/本机目标（需已配置 VPN 或公网隧道，默认关闭）
                     </label>
                 </div>
                 <button class="btn btn-primary me-2" onclick="saveCs()"><i class="bi bi-save"></i> 保存配置</button>
@@ -236,11 +253,14 @@ async function loadCs() {
     const s = await api('/api/settings');
     if (s.cs_base_url) document.getElementById('cs_base_url').value = s.cs_base_url;
     if (s.cs_username) document.getElementById('cs_username').value = s.cs_username;
+    document.getElementById('cs_local_target_ip').value = s.cs_local_target_ip || '';
     const pwEl = document.getElementById('cs_password');
     pwEl.value = '';
     pwEl.placeholder = s.cs_password_masked ? '已配置，留空保持不变' : 'CyberStrikeAI 登录密码';
     document.getElementById('cs_scan_timeout').value = s.cs_scan_timeout || 900;
     document.getElementById('cs_fast_mode').checked = (s.cs_fast_mode === undefined || s.cs_fast_mode === '' || s.cs_fast_mode === '1' || s.cs_fast_mode === 1);
+    document.getElementById('cs_sync_auto_private').checked = (s.cs_sync_auto_private === '1' || s.cs_sync_auto_private === 1);
+    document.getElementById('cs_allow_private_target').checked = (s.cs_allow_private_target === '1' || s.cs_allow_private_target === 1);
 }
 
 async function saveCs() {
@@ -248,8 +268,11 @@ async function saveCs() {
     const body = {
         cs_base_url: document.getElementById('cs_base_url').value.trim(),
         cs_username: document.getElementById('cs_username').value.trim(),
+        cs_local_target_ip: document.getElementById('cs_local_target_ip').value.trim(),
         cs_scan_timeout: document.getElementById('cs_scan_timeout').value,
         cs_fast_mode: document.getElementById('cs_fast_mode').checked ? '1' : '0',
+        cs_sync_auto_private: document.getElementById('cs_sync_auto_private').checked ? '1' : '0',
+        cs_allow_private_target: document.getElementById('cs_allow_private_target').checked ? '1' : '0',
     };
     if (chg) {
         body.cs_password = document.getElementById('cs_password').value;

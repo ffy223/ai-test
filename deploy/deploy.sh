@@ -29,6 +29,27 @@ mkdir -p uploads
 chown -R www-data:www-data $APP_DIR
 chmod -R 755 $APP_DIR
 
+echo "===== 4.5 配置敏感凭据 .env.local ====="
+ENV_FILE="$APP_DIR/.env.local"
+if [ ! -f "$ENV_FILE" ]; then
+  if [ -f .env.example ]; then
+    cp .env.example "$ENV_FILE"
+  else
+    cat > "$ENV_FILE" <<'EOF'
+# 敏感凭据（不要提交到 git / 不要随部署包外发）
+SECRET_KEY=
+ADMIN_PASSWORD=
+LLM_API_KEY=
+CS_PASSWORD=
+EOF
+  fi
+  echo "已创建模板 $ENV_FILE，请填写 SECRET_KEY / ADMIN_PASSWORD / LLM_API_KEY / CS_PASSWORD 后重启服务"
+else
+  echo "已存在 $ENV_FILE，保留原有内容"
+fi
+chown www-data:www-data "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+
 echo "===== 5. 配置 systemd 服务 ====="
 cp deploy/ai-test-personal.service /etc/systemd/system/
 systemctl daemon-reload
