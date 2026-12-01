@@ -349,6 +349,13 @@ def _fmt_trial(trial):
 
 def _discover_endpoint(app_url, log_cb=None):
     """依次探测候选接口，返回 (可用接口 或 None, 探测明细列表)"""
+    try:
+        from url_safety import blocked_url
+        if blocked_url(app_url):
+            _log(log_cb, "目标为云元数据/链路本地地址，已拒绝访问")
+            return None, []
+    except Exception:
+        pass
     trials = []
     for idx, endpoint in enumerate(_candidate_endpoints(app_url), 1):
         _log(log_cb, "   探测[" + str(idx) + "] POST " + endpoint)

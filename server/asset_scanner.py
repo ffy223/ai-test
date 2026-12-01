@@ -183,6 +183,12 @@ def _log(cb, msg):
 def _blocked_host(host):
     """禁止访问云元数据与链路本地地址，降低 SSRF 风险。"""
     h = str(host or "").strip().lower().strip(".")
+    try:
+        from url_safety import blocked_url
+        if blocked_url("http://%s/" % h):
+            return True
+    except Exception:
+        pass
     if h in ("metadata.google.internal", "metadata", "instance-data"):
         return True
     try:
@@ -702,6 +708,9 @@ def _sitemap_paths(host, port, scheme, log_cb=None):
     for sm in maps[:2]:
         try:
             if sm.startswith("http"):
+                from url_safety import blocked_url
+                if blocked_url(sm):
+                    continue
                 req = urllib.request.Request(sm, headers={"User-Agent": "Mozilla/5.0"})
                 xml = urllib.request.urlopen(req, timeout=4, context=ssl._create_unverified_context()).read(400000).decode("utf-8", "replace")
             else:

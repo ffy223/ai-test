@@ -142,7 +142,7 @@ class FetchTests(unittest.TestCase):
         def fake_login(cfg, log_cb=None):
             return next(login_tokens)
 
-        def fake_http(url, method="GET", data=None, token=None, timeout=None):
+        def fake_http(url, method="GET", data=None, token=None, timeout=None, ca_file=None):
             seen.append(token)
             if token == "tok1":
                 raise RuntimeError("HTTP 401 unauthorized")
@@ -163,10 +163,13 @@ class RunScanTests(unittest.TestCase):
     APP = {"id": 7, "url": "http://127.0.0.1:5000/demo", "name": "demo"}
     SETTINGS = {"cs_local_target_ip": "192.168.98.1", "cs_fast_mode": "1"}
 
-    def _run(self, agent_resp=None, agent_error=None, vulns=None, expect_raise=False):
+    def _run(self, agent_resp=None, agent_error=None, vulns=None, expect_raise=False,
+             extra_settings=None):
         calls = []
         created = []
         touched = []
+        settings = dict(self.SETTINGS)
+        settings.update(extra_settings or {})
 
         def router(cfg, path, method="GET", data=None, timeout=None, log_cb=None):
             calls.append((method, path, data))
@@ -191,7 +194,7 @@ class RunScanTests(unittest.TestCase):
         logs = []
         with mock.patch.object(cs, "_get_cfg", return_value=CFG), \
                 mock.patch.object(cs, "_authed_json", side_effect=router), \
-                mock.patch.object(cs.m, "get_setting", side_effect=_settings(self.SETTINGS)), \
+                mock.patch.object(cs.m, "get_setting", side_effect=_settings(settings)), \
                 mock.patch.object(cs.m, "create_vuln_ex", side_effect=create_vuln), \
                 mock.patch.object(cs.m, "touch_vuln_seen", side_effect=touch):
             if expect_raise:
@@ -222,6 +225,15 @@ class RunScanTests(unittest.TestCase):
         list_urls = [p for (_m, p, _d) in calls if p.startswith("/api/vulnerabilities")]
         self.assertTrue(list_urls)
         self.assertIn("conversation_id=conv-1", list_urls[0])
+
+    def test_cleanup_conversation_when_enabled(self):
+        calls, _created, _touched, _logs = self._run(
+            agent_resp={"response": "done", "conversationId": "conv-1",
+                        "finalized": True, "finalizable": True, "status": "completed"},
+            vulns=[], extra_settings={"cs_cleanup_conversation": "1"})
+        deletes = [(method, path) for (method, path, _data) in calls
+                   if method == "DELETE" and path.startswith("/api/conversations/")]
+        self.assertEqual(len(deletes), 1)
 
     def test_unfinalized_agent_raises_and_does_not_import(self):
         calls, created, _touched, _logs = self._run(

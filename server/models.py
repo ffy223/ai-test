@@ -460,9 +460,13 @@ def list_vulns(filters=None):
 
 
 def count_vulns(filters=None):
-    """统计符合筛选条件的漏洞总数、已确认数、涉单位数、涉应用数。"""
+    """统计符合筛选条件的漏洞总数、已确认数、涉单位数、涉应用数（SQL 聚合）。"""
     filters = filters or {}
-    sql = "SELECT v.id, v.confirm_status, v.app_id, a.org FROM vulnerabilities v LEFT JOIN apps a ON v.app_id=a.id WHERE 1=1"
+    sql = ("SELECT COUNT(*) AS total, "
+           "COALESCE(SUM(CASE WHEN v.confirm_status='confirmed' THEN 1 ELSE 0 END),0) AS confirmed, "
+           "COUNT(DISTINCT CASE WHEN a.org IS NOT NULL AND a.org<>'' THEN a.org END) AS units, "
+           "COUNT(DISTINCT v.app_id) AS apps "
+           "FROM vulnerabilities v LEFT JOIN apps a ON v.app_id=a.id WHERE 1=1")
     args = []
     for f in ("source_type", "severity", "app_id", "confirm_status"):
         if filters.get(f):
@@ -488,13 +492,14 @@ def count_vulns(filters=None):
         sql += " AND COALESCE(v.state,'open')=?"
         args.append(filters["state"])
     conn = get_conn()
-    rows = conn.execute(sql, args).fetchall()
+    row = conn.execute(sql, args).fetchone()
     conn.close()
-    total = len(rows)
-    confirmed = sum(1 for r in rows if r["confirm_status"] == "confirmed")
-    units = len({r["org"] for r in rows if r["org"]})
-    apps = len({r["app_id"] for r in rows if r["app_id"]})
-    return {"total": total, "confirmed": confirmed, "units": units, "apps": apps}
+    return {
+        "total": row["total"] or 0,
+        "confirmed": row["confirmed"] or 0,
+        "units": row["units"] or 0,
+        "apps": row["apps"] or 0,
+    }
 
 
 
@@ -1196,7 +1201,22 @@ def backup_db(keep=14):
         src.backup(dst)
     dst.close()
     src.close()
-    files = sorted(_glob.glob(_os.path.join(bak_dir, "ai_security_*.db")))
+    try:
+        _os.chmod(dst_path, 0o600)
+    except Exception:
+        pass
+    if (get_setting("backup_encrypt", "0") or "0") == "1":
+        try:
+            from backup_crypto import encrypt_file
+            enc_path = encrypt_file(dst_path)
+            try:
+                _os.remove(dst_path)
+            except Exception:
+                pass
+            dst_path = enc_path
+        except Exception as e:
+            print("[backup] 备份加密失败，保留明文备份：", e)
+    files = sorted(_glob.glob(_os.path.join(bak_dir, "ai_security_*.db*")))
     for old in files[:-max(1, int(keep))]:
         try:
             _os.remove(old)
@@ -1208,7 +1228,7 @@ def backup_db(keep=14):
 def last_backup():
     import os as _os, glob as _glob
     from config import BASE_DIR
-    files = sorted(_glob.glob(_os.path.join(BASE_DIR, "backups", "ai_security_*.db")))
+    files = sorted(_glob.glob(_os.path.join(BASE_DIR, "backups", "ai_security_*.db*")))
     if not files:
         return None
     f = files[-1]

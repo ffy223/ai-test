@@ -129,6 +129,10 @@ python -m unittest discover -s tests -v
 - 登录接口限制同一 IP 5 分钟内最多 5 次失败。
 - 上传文件需要登录访问，且限制扩展名；`uploads/` 目录禁止目录穿越。
 - 测绘模块会访问目标站点与第三方公开接口，请确保目标已授权；默认阻止云元数据与链路本地地址（SSRF 防护）。
+- 所有 `POST/PUT/DELETE/PATCH /api/*` 需要携带 `X-CSRF-Token`（页面脚本自动携带）；自动化脚本联调可临时设置 `CSRF_DISABLED=1`。
+- 已启用基础 CSP 安全响应头；HTTPS 部署并设置 `COOKIE_SECURE=1` 时自动启用 HSTS。
+- 「数据维护」可选开启备份加密（AES-GCM），密钥自动生成在 `.env.local` 的 `BACKUP_KEY`；还原命令：`python server/backup_crypto.py decrypt <备份文件>.enc <输出.db>`。
+- CyberStrike 设置可开启“扫描结束后删除会话”，只清理对话记录，漏洞结果仍保留。
 
 ## 作者
 

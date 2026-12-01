@@ -15,6 +15,11 @@ import time
 import unittest
 from unittest import mock
 
+# 测试环境：固定密钥/管理员密码，关闭 CSRF（单独测试），避免写入真实凭据文件
+os.environ["SECRET_KEY"] = "test-secret-key-" + "x" * 40
+os.environ["ADMIN_PASSWORD"] = "test-admin-pass-123"
+os.environ["CSRF_DISABLED"] = "1"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.path.abspath(os.path.join(HERE, "..", "server"))
 if SERVER not in sys.path:

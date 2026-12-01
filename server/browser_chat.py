@@ -428,6 +428,13 @@ def chat_via_browser(url, username, password, probes,
         return results
     if not probes:
         return results
+    try:
+        from url_safety import blocked_url
+        if blocked_url(url):
+            _log(log_cb, "✗ 目标为云元数据/链路本地地址，已拒绝访问")
+            return results
+    except Exception:
+        pass
 
     _log(log_cb, "启动浏览器（Edge），目标：" + url)
     pw = None

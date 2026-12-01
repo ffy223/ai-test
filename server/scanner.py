@@ -126,6 +126,13 @@ def scan_app(app_id, log_cb=None):
     if not base or not host:
         _log("URL 为空，跳过")
         return []
+    try:
+        from url_safety import blocked_url
+        if blocked_url(base):
+            _log("目标为云元数据/链路本地地址，已拒绝访问")
+            return []
+    except Exception:
+        pass
 
     collect = {"open_ports": [], "server_header": "", "powered_by": "",
                "sensitive_paths": [], "homepage_title": "", "reachable": False}

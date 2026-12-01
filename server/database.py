@@ -312,6 +312,10 @@ def init_db():
     # 注意：不再在启动时做任何删除/去重，避免误删业务数据
     conn.commit()
     conn.close()
+    try:
+        os.chmod(DB_PATH, 0o600)
+    except Exception:
+        pass
     print("[DB] 数据库初始化完成 ->", DB_PATH)
 
 

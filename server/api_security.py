@@ -102,6 +102,13 @@ def api_check(app_id, log_cb=None):
         return []
     if "://" not in url:
         url = "http://" + url
+    try:
+        from url_safety import blocked_url
+        if blocked_url(url):
+            _log("目标为云元数据/链路本地地址，已拒绝访问")
+            return []
+    except Exception:
+        pass
 
     collect = {"url": url, "reachable": False}
 

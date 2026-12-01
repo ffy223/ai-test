@@ -94,6 +94,17 @@ def _security_headers(resp):
     resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "font-src 'self' https://cdn.jsdelivr.net data:; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; "
+        "frame-ancestors 'self'; form-action 'self'"
+    )
+    if os.environ.get("COOKIE_SECURE", "0") == "1":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resp
 
 # 启动时初始化数据库
@@ -105,8 +116,20 @@ except Exception:
 
 # ---------------- 登录验证 ----------------
 DEFAULT_USER = "admin"
+# 测试/特殊环境可通过 CSRF_DISABLED=1 关闭；生产默认开启
+CSRF_ENABLED = os.environ.get("CSRF_DISABLED", "0") != "1"
 _LOGIN_FAILS = {}
 _LOGIN_LOCK = threading.Lock()
+
+
+def _clear_legacy_password():
+    try:
+        conn = m.get_conn()
+        conn.execute("DELETE FROM settings WHERE key='admin_password'")
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
 
 
 def _ensure_admin_password_hash():
@@ -116,20 +139,23 @@ def _ensure_admin_password_hash():
         h = m.get_setting("admin_password_hash", "") or ""
     except Exception:
         h = ""
-    if h:
-        return h
-    env_pw = (os.environ.get("ADMIN_PASSWORD") or "").strip()
     legacy = ""
     try:
         legacy = m.get_setting("admin_password", "") or ""
     except Exception:
         legacy = ""
+    if h:
+        if legacy:
+            _clear_legacy_password()
+        return h
+    env_pw = (os.environ.get("ADMIN_PASSWORD") or "").strip()
     pw = env_pw or legacy
     if not pw:
         pw = secrets.token_urlsafe(12)
         print("[初始化] 未配置管理员密码，已生成随机密码：%s（登录后请立即修改）" % pw)
     h = generate_password_hash(pw)
-    m.set_settings({"admin_password_hash": h, "admin_password": ""})
+    m.set_settings({"admin_password_hash": h})
+    _clear_legacy_password()
     return h
 
 
@@ -173,6 +199,19 @@ def _login_ok(ip):
         _LOGIN_FAILS.pop(ip, None)
 
 
+def _csrf_token():
+    tok = session.get("csrf")
+    if not tok:
+        tok = secrets.token_urlsafe(32)
+        session["csrf"] = tok
+    return tok
+
+
+@app.context_processor
+def _inject_csrf():
+    return {"csrf_token": _csrf_token()}
+
+
 EXCLUDE_PATHS = ("/login", "/logout", "/static")
 
 
@@ -191,6 +230,13 @@ def require_login():
         if path.startswith("/api/"):
             return jsonify({"code": 401, "msg": "登录已失效，请重新登录"}), 401
         return redirect("/login")
+    # CSRF：所有状态变更 API 必须携带会话内 token
+    if CSRF_ENABLED and request.method in ("POST", "PUT", "DELETE", "PATCH") \
+            and path.startswith("/api/"):
+        tok = session.get("csrf")
+        sent = request.headers.get("X-CSRF-Token")
+        if not tok or not sent or not secrets.compare_digest(str(tok), str(sent)):
+            return jsonify({"code": 403, "msg": "CSRF 校验失败，请刷新页面后重试"}), 403
 
 
 # ---------------- 页面路由 ----------------
@@ -252,9 +298,9 @@ def api_profile_put():
             return jsonify({"code": 1, "msg": "当前密码不正确"}), 400
         from werkzeug.security import generate_password_hash
         pairs["admin_password_hash"] = generate_password_hash(new_pw)
-        pairs["admin_password"] = ""
     set_settings(pairs)
     if new_pw:
+        _clear_legacy_password()
         _bump_epoch()
         session["epoch"] = _sess_epoch()
     return jsonify({"code": 0})
@@ -697,6 +743,9 @@ def _detect_app_core(aid, types, username="", password="", clear_log=True):
     online = False
     if url:
         try:
+            from url_safety import blocked_url
+            if blocked_url(url):
+                raise RuntimeError("blocked target")
             req = urllib.request.Request(url, headers={"User-Agent": "AISecChecker/1.0"})
             with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
                 online = True
@@ -795,7 +844,6 @@ def api_app_cyberstrike_scan(aid):
         cyberstrike_client.test_connection()
     except Exception as e:
         return jsonify({"code": 1, "msg": "CyberStrikeAI 不可用：" + str(e)}), 400
-    _apply_cs_scan_timeout()
     with DETECT_LOG_LOCK:
         DETECT_LOG[aid] = []
     jid = m.create_detect_job("CyberStrike：%s" % ((app_row.get("name") or "应用")[:40]),
@@ -1552,9 +1600,16 @@ def api_settings_put():
             os.environ.pop("CS_PASSWORD", None)
         pairs["cs_password"] = ""
 
+    # 允许写入的设置键白名单（按前缀 + 明确键名）
+    allowed_prefixes = ("llm_", "cs_", "city_scan_", "backup_", "maint_",
+                        "ai_scan_", "fofa_")
+    allowed_keys = {"retention_days", "admin_real_name", "admin_phone",
+                    "tech_company", "tech_phone"}
     for k, v in data.items():
         if k in ("llm_api_key", "cs_password", "admin_password", "admin_password_hash",
                  "session_epoch", "cs_sync_state"):
+            continue
+        if k not in allowed_keys and not k.startswith(allowed_prefixes):
             continue
         if k in ("cs_base_url", "cs_username", "cs_scan_timeout", "cs_local_target_ip",
                  "llm_base_url", "llm_model") and str(v or "").strip() == "":
@@ -2627,8 +2682,6 @@ def api_scan_jobs_create():
     scan_limit = max(1, min(scan_limit, CS_BATCH_LIMIT))
     fast_mode = body.get("fast_mode")
     fast_mode = None if fast_mode is None else bool(fast_mode)
-    if auto_scan:
-        _apply_cs_scan_timeout()
     jid = m.create_job(body.get("name") or "", raw)
     threading.Thread(target=_run_job, args=(jid, items, auto_import, auto_scan, scan_limit, fast_mode,
                                             bool(body.get("register_site"))),
@@ -2698,6 +2751,7 @@ def api_scan_jobs_archive(jid):
 
 def _run_job(jid, items, auto_import, auto_scan, scan_limit, fast_mode=None, register_site=False):
     logs = []
+    cs_timeout = _cs_scan_timeout_value()
 
     def log(msg):
         logs.append(msg)
@@ -2862,7 +2916,8 @@ def _run_job(jid, items, auto_import, auto_scan, scan_limit, fast_mode=None, reg
                     try:
                         n = cyberstrike_client.run_website_scan(
                             app_row, log_cb=log, job_id=jid,
-                            agent_timeout=CS_SCAN_TIMEOUT, fast=fast_mode)
+                            agent_timeout=cs_timeout, fast=fast_mode,
+                            stop_check=lambda: jid in _JOB_STOP)
                         vuln_count += n
                         scanned += 1
                         log("  扫描完成，新增漏洞 %d 个" % n)
@@ -2914,14 +2969,12 @@ CS_SCAN_TIMEOUT = 900
 CS_BATCH_LIMIT = 7
 
 
-def _apply_cs_scan_timeout():
-    """从系统设置刷新 CyberStrike 单次扫描超时（批量与单站点扫描共用）。"""
-    global CS_SCAN_TIMEOUT
+def _cs_scan_timeout_value():
+    """读取 CyberStrike 单次扫描超时；每个任务独立取值。"""
     try:
-        CS_SCAN_TIMEOUT = max(60, min(int(m.get_setting("cs_scan_timeout", "900")), 1800))
+        return max(60, min(int(m.get_setting("cs_scan_timeout", "900")), 1800))
     except Exception:
-        CS_SCAN_TIMEOUT = 900
-    return CS_SCAN_TIMEOUT
+        return CS_SCAN_TIMEOUT
 
 
 @app.route("/api/detect-jobs", methods=["POST"])
@@ -2958,7 +3011,6 @@ def api_detect_jobs_create():
     fast_mode = body.get("fast_mode")
     fast_mode = None if fast_mode is None else bool(fast_mode)
     # 允许通过设置项调整单次 CyberStrike 等待时长（默认 900s，范围 60~1800）
-    _apply_cs_scan_timeout()
     jid = m.create_detect_job(body.get("name") or "", app_ids, types, use_cs)
     _DETECT_JOB_ACTIVE.add(jid)   # 关闭“线程尚未启动时被误判为已中断”的竞态窗口
     try:
@@ -3023,6 +3075,9 @@ def _quick_reachable(url, timeout=5):
         u = "http://" + u
     try:
         import urllib.request, ssl
+        from url_safety import blocked_url
+        if blocked_url(u):
+            return False
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
@@ -3038,6 +3093,7 @@ def _quick_reachable(url, timeout=5):
 
 def _run_detect_job(jid, app_ids, types, use_cs, username, password, cs_limit=CS_BATCH_LIMIT, fast_mode=None):
     logs = []
+    cs_timeout = _cs_scan_timeout_value()
 
     def log(msg):
         logs.append(msg)
@@ -3083,7 +3139,9 @@ def _run_detect_job(jid, app_ids, types, use_cs, username, password, cs_limit=CS
                 else:
                     try:
                         cs_start = now_str()
-                        n += cyberstrike_client.run_website_scan(app_row, log_cb=log, agent_timeout=CS_SCAN_TIMEOUT, fast=fast_mode)
+                        n += cyberstrike_client.run_website_scan(
+                            app_row, log_cb=log, agent_timeout=cs_timeout, fast=fast_mode,
+                            stop_check=lambda: jid in _DETECT_JOB_STOP)
                         m.update_app(aid, {"last_detected_at": now_str()})
                         # 只有扫描完整成功才做“本次未再出现＝已修复”判定
                         m.mark_absent_as_fixed(aid, ["cyberstrike"], cs_start)
@@ -3162,6 +3220,7 @@ def api_maint_info():
     return jsonify({"code": 0, "data": {
         "retention_days": days,
         "backup_enabled": _get_setting("backup_enabled", "1") == "1",
+        "backup_encrypt": _get_setting("backup_encrypt", "0") == "1",
         "backup_keep": keep,
         "maint_time": _get_setting("maint_time", "03:30"),
         "db_size": _os.path.getsize(DB_PATH) if _os.path.exists(DB_PATH) else 0,
@@ -3179,6 +3238,8 @@ def api_maint_settings():
             pairs[k] = str(data[k])
     if "backup_enabled" in data:
         pairs["backup_enabled"] = "1" if data["backup_enabled"] else "0"
+    if "backup_encrypt" in data:
+        pairs["backup_encrypt"] = "1" if data["backup_encrypt"] else "0"
     m.set_settings(pairs)
     return jsonify({"code": 0})
 

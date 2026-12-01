@@ -29,6 +29,21 @@
         }, 2500);
     };
 
+    // 2.5 CSRF：所有非 GET 请求自动携带会话内 token（覆盖模板里的原生 fetch 调用）
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    window.CSRF_TOKEN = csrfMeta ? csrfMeta.content : '';
+    const _origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+        init = init || {};
+        const method = String(init.method || 'GET').toUpperCase();
+        if (window.CSRF_TOKEN && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+            const headers = new Headers(init.headers || {});
+            if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', window.CSRF_TOKEN);
+            init = Object.assign({}, init, { headers: headers });
+        }
+        return _origFetch(input, init);
+    };
+
     // 3. fetch 封装（自动解包 {code, data, msg} 格式）
     window.api = async function (url, options = {}) {
         const opts = Object.assign({ headers: {}, credentials: 'same-origin' }, options);

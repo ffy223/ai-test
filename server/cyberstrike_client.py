@@ -18,6 +18,7 @@ CyberStrikeAI 接口封装模块
 """
 import ipaddress
 import json
+import os
 import re
 import ssl
 import threading
@@ -63,19 +64,34 @@ class ScanIncompleteError(RuntimeError):
 
 def _get_cfg():
     """从系统设置读取 CyberStrikeAI 连接配置（密码优先取环境变量 CS_PASSWORD）"""
-    import os
     return {
         "base_url": (m.get_setting("cs_base_url", "") or DEFAULT_BASE_URL).rstrip("/"),
         "username": (m.get_setting("cs_username", "") or "admin").strip(),
         "password": (os.environ.get("CS_PASSWORD", "") or m.get_setting("cs_password", "") or "").strip(),
+        "ca_file": (m.get_setting("cs_ca_file", "") or "").strip(),
     }
 
 
-def _http_json(url, method="GET", data=None, token=None, timeout=REQUEST_TIMEOUT):
-    """请求 CyberStrikeAI JSON 接口；忽略自签名证书校验"""
+def _ssl_context(ca_file=None):
+    """有 CA 文件时校验证书链（防中间人），否则沿用自签名场景的兼容模式。"""
+    if ca_file:
+        if not os.path.isfile(ca_file):
+            raise RuntimeError("CyberStrikeAI CA 文件不存在：" + ca_file)
+        ctx = ssl.create_default_context(cafile=ca_file)
+        # 允许 IP/自签名 SAN 与访问地址不一致，但仍校验证书链
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        return ctx
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _http_json(url, method="GET", data=None, token=None, timeout=REQUEST_TIMEOUT,
+               ca_file=None):
+    """请求 CyberStrikeAI JSON 接口；配置了 cs_ca_file 时校验证书链。"""
+    ctx = _ssl_context(ca_file)
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
@@ -114,7 +130,8 @@ def login(cfg, log_cb=None):
     log("登录 CyberStrikeAI：" + url)
     # CyberStrikeAI 的登录只校验 password；username 字段保留给未来多用户版本
     resp = _http_json(url, method="POST",
-                      data={"username": cfg["username"], "password": cfg["password"]})
+                      data={"username": cfg["username"], "password": cfg["password"]},
+                      ca_file=cfg.get("ca_file"))
     token = resp.get("token")
     if not token and isinstance(resp.get("data"), dict):
         token = resp["data"].get("token")
@@ -159,13 +176,15 @@ def _authed_json(cfg, path, method="GET", data=None, timeout=REQUEST_TIMEOUT, lo
     url = cfg["base_url"] + path
     token = _get_token(cfg, log_cb)
     try:
-        return _http_json(url, method=method, data=data, token=token, timeout=timeout)
+        return _http_json(url, method=method, data=data, token=token, timeout=timeout,
+                          ca_file=cfg.get("ca_file"))
     except RuntimeError as e:
         if "HTTP 401" not in str(e):
             raise
         _invalidate_token(cfg)
         token = _get_token(cfg, log_cb, force=True)
-        return _http_json(url, method=method, data=data, token=token, timeout=timeout)
+        return _http_json(url, method=method, data=data, token=token, timeout=timeout,
+                          ca_file=cfg.get("ca_file"))
 
 
 def test_connection():
@@ -605,11 +624,13 @@ def _try_partial_import(cfg, conversation_id, targets, app_id, job_id, target_hi
         return 0
 
 
-def run_website_scan(app_row, log_cb=None, job_id=0, agent_timeout=None, fast=None):
+def run_website_scan(app_row, log_cb=None, job_id=0, agent_timeout=None, fast=None,
+                     stop_check=None):
     """
     对指定应用（网站）执行 CyberStrikeAI 漏洞扫描，并把结果导入本系统漏洞库。
     app_row: m.get_app() 返回的应用字典；log_cb: 实时日志回调
     job_id: 归属的批量测绘任务；agent_timeout: 单次 Agent 扫描超时（秒）
+    stop_check: 可选回调，返回 True 时向 CyberStrikeAI 发送取消请求
     返回：新导入本系统的漏洞数量
     异常：ScanIncompleteError —— 扫描未完成（调用方不得执行“已修复”判定）
     """
@@ -654,6 +675,30 @@ def run_website_scan(app_row, log_cb=None, job_id=0, agent_timeout=None, fast=No
 
     log("下发 AI Agent 扫描任务，目标：" + scan_target)
     log("扫描进行中，可能需要数分钟，请耐心等待...")
+
+    # 停止按钮：轮询 stop_check，向 CyberStrikeAI 发送任务取消请求
+    watch = {"done": False}
+    watcher = None
+    if stop_check and conversation_id:
+        def _watch_stop():
+            while not watch["done"]:
+                try:
+                    if stop_check():
+                        try:
+                            _authed_json(
+                                cfg, "/api/agent-loop/cancel", method="POST",
+                                data={"conversationId": conversation_id,
+                                      "reason": "用户停止扫描"},
+                                timeout=10, log_cb=log)
+                            log("已向 CyberStrikeAI 发送任务取消请求")
+                        except Exception as ex:
+                            log("发送取消请求失败：" + str(ex))
+                except Exception:
+                    pass
+                time.sleep(2)
+        watcher = threading.Thread(target=_watch_stop, daemon=True)
+        watcher.start()
+
     try:
         resp = _authed_json(cfg, "/api/eino-agent", method="POST", data=payload,
                             timeout=agent_timeout or AGENT_TIMEOUT, log_cb=log)
@@ -674,6 +719,10 @@ def run_website_scan(app_row, log_cb=None, job_id=0, agent_timeout=None, fast=No
         raise ScanIncompleteError(
             "CyberStrikeAI 扫描未完成：%s（已导入部分结果 %d 条，本次不做“已修复”判定）"
             % (e, imported), imported=imported) from e
+    finally:
+        watch["done"] = True
+        if watcher is not None:
+            watcher.join(timeout=1)
 
     # 拉取本次会话的漏洞并导入（失败时同样不得做基线判定）
     imported = 0
@@ -689,6 +738,14 @@ def run_website_scan(app_row, log_cb=None, job_id=0, agent_timeout=None, fast=No
 
     log("CyberStrikeAI 扫描结束，导入 %d 个漏洞，过滤低价值 %d 条，状态跳过 %d 条"
         % (imported, counts["filtered"], counts["status_skipped"]))
+    # 可选：删除本次扫描会话，控制 CyberStrike 侧会话数量增长（漏洞记录仍保留）
+    if conversation_id and (m.get_setting("cs_cleanup_conversation", "0") or "0") == "1":
+        try:
+            _authed_json(cfg, "/api/conversations/" + urllib.parse.quote(conversation_id),
+                         method="DELETE", timeout=10, log_cb=log)
+            log("已删除本次 CyberStrike 扫描会话（漏洞记录保留）")
+        except Exception as e:
+            log("删除扫描会话失败：" + str(e))
     return imported
 
 

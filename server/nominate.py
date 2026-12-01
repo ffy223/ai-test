@@ -37,6 +37,12 @@ def _ctx():
 def _blocked_url(url):
     """禁止抓取云元数据/链路本地地址，避免 SSRF。"""
     try:
+        from url_safety import blocked_url as _u_blocked
+        if _u_blocked(url):
+            return True
+    except Exception:
+        pass
+    try:
         import ipaddress
         import socket as _s
         import urllib.parse as _u
