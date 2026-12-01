@@ -34,7 +34,26 @@ def _ctx():
     return c
 
 
+def _blocked_url(url):
+    """禁止抓取云元数据/链路本地地址，避免 SSRF。"""
+    try:
+        import ipaddress
+        import socket as _s
+        import urllib.parse as _u
+        host = (_u.urlparse(url).hostname or "").strip().lower()
+        if not host:
+            return True
+        if host in ("metadata.google.internal", "metadata", "instance-data"):
+            return True
+        ip = ipaddress.ip_address(_s.gethostbyname(host))
+        return bool(ip.is_link_local or ip.is_multicast or ip.is_unspecified)
+    except Exception:
+        return False
+
+
 def _open(url, timeout=25):
+    if _blocked_url(url):
+        raise RuntimeError("禁止访问该地址（链路本地/元数据地址）")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
     return urllib.request.urlopen(req, timeout=timeout, context=_ctx())
 

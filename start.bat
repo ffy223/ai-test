@@ -19,10 +19,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-"%PY%" -c "import flask, openpyxl, docx, requests" >nul 2>&1
+"%PY%" -c "import flask, openpyxl, docx, requests, fitz, dns" >nul 2>&1
 if errorlevel 1 (
     echo [1/2] Installing dependencies...
-    "%PY%" -m pip install flask openpyxl python-docx requests
+    "%PY%" -m pip install -r requirements.txt
     if errorlevel 1 (
         echo [ERROR] Dependency install failed. Please check network.
         pause

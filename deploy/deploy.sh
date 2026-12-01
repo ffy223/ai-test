@@ -22,7 +22,7 @@ source venv/bin/activate
 
 echo "===== 3. 安装 Python 依赖 ====="
 pip install --upgrade pip
-pip install flask requests openpyxl gunicorn
+pip install -r requirements.txt gunicorn
 
 echo "===== 4. 创建上传目录 ====="
 mkdir -p uploads

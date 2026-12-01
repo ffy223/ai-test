@@ -68,8 +68,8 @@ async function loadList() {
         tbody.innerHTML = list.map((p, idx) => `
             <tr>
                 <td>${p.id}</td>
-                <td><span class="badge text-bg-secondary">${p.category}</span></td>
-                <td><small>${p.content}</small></td>
+                <td><span class="badge text-bg-secondary">${esc(p.category)}</span></td>
+                <td><small>${esc(p.content)}</small></td>
                 <td>${riskBadge(p.risk_level)}</td>
                 <td>${p.enabled ? '<span class="badge text-bg-success">已启用</span>' : '<span class="badge text-bg-secondary">已停用</span>'}</td>
                 <td>

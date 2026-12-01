@@ -528,6 +528,12 @@ def url_alive(u, timeout=6):
     u = normalize_url(u)
     if not u:
         return ""
+    try:
+        from urllib.parse import urlparse as _up
+        if _blocked_host(_up(u).hostname or ""):
+            return ""
+    except Exception:
+        pass
     cands = [u]
     if "://" in u:
         host_path = u.split("://", 1)[1]

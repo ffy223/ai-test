@@ -1113,7 +1113,7 @@ function confirmVuln(vid) {
     const detail = `
         <div style="background:#f8f9fa;border-radius:6px;padding:12px;margin-bottom:16px;text-align:left;">
             <div style="margin-bottom:6px;"><b>应用名称：</b>${esc(v.app_name || '-')}</div>
-            <div style="margin-bottom:6px;"><b>漏洞类型：</b>${typeMap[v.source_type] || v.source_type || '-'}
+            <div style="margin-bottom:6px;"><b>漏洞类型：</b>${esc(typeMap[v.source_type] || v.source_type || '-')}
                 &nbsp;&nbsp;<b>等级：</b>${riskBadge(v.severity === '高' ? 'high' : v.severity === '中' ? 'medium' : 'low')}
             </div>
             <div style="margin-bottom:6px;"><b>漏洞标题：</b>${esc(v.title || '-')}</div>
