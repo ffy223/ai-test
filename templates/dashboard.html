@@ -231,7 +231,7 @@ function renderPie(containerId, data, small) {
         const pct = total > 0 ? (d.value / total * 100).toFixed(1) : 0;
         return '<div class="row-item">' +
             '<span class="dot" style="background:' + d.color + ';"></span>' +
-            '<span>' + d.label + '：<b>' + d.value + '</b> 个（' + pct + '%）</span>' +
+            '<span>' + esc(d.label) + '：<b>' + esc(d.value) + '</b> 个（' + pct + '%）</span>' +
         '</div>';
     }).join('');
     const pc = small ? 'pie pie-sm' : 'pie';

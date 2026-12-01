@@ -275,6 +275,11 @@ async function testCs() {
 }
 
 let auditPage = 1;
+function auditEsc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 async function loadAudit(page) {
     page = page || 1;
     auditPage = page;
@@ -288,10 +293,10 @@ async function loadAudit(page) {
         const rows = (d.list || []).map(function (r) {
             const det = (r.detail || '').length > 120 ? (r.detail.slice(0, 120) + '…') : (r.detail || '');
             const st = r.status >= 400 ? 'text-danger' : 'text-success';
-            return '<tr><td><small>' + r.created_at + '</small></td><td><small>' + (r.user || '-') + '</small></td>' +
-                '<td><small>' + r.method + '</small></td><td><small>' + r.path + '</small></td>' +
-                '<td><small class="' + st + '">' + r.status + '</small></td>' +
-                '<td><small class="text-muted" title="' + (r.detail || '').replace(/"/g, '&quot;') + '">' + det + '</small></td></tr>';
+            return '<tr><td><small>' + auditEsc(r.created_at) + '</small></td><td><small>' + auditEsc(r.user || '-') + '</small></td>' +
+                '<td><small>' + auditEsc(r.method) + '</small></td><td><small>' + auditEsc(r.path) + '</small></td>' +
+                '<td><small class="' + st + '">' + auditEsc(r.status) + '</small></td>' +
+                '<td><small class="text-muted" title="' + auditEsc(r.detail || '') + '">' + auditEsc(det) + '</small></td></tr>';
         }).join('');
         document.getElementById('audit-rows').innerHTML = rows || '<tr><td colspan="6" class="text-center text-muted">暂无日志</td></tr>';
         const totalPages = Math.max(1, Math.ceil((d.total || 0) / 30));
