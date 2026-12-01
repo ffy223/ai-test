@@ -1,0 +1,1287 @@
+{% extends "layout.html" %}
+{% block title %}应用资产清单{% endblock %}
+{% block page_title %}<i class="bi bi-diagram-3 me-2"></i>应用资产清单{% endblock %}
+{% block content %}
+<div class="asset-tabs" style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+    <button class="btn btn-sm btn-primary asset-tab-btn" data-tab="overview" onclick="switchAppTab('overview')"><i class="bi bi-grid-1x2"></i> 资产概览</button>
+    <button class="btn btn-sm btn-outline-primary asset-tab-btn" data-tab="ledger" onclick="switchAppTab('ledger')"><i class="bi bi-collection"></i> 资产台账</button>
+</div>
+<div id="pane-overview" class="asset-pane">
+<!-- 资产概览 -->
+<div class="card-box mb-3" style="padding:14px 16px;margin-bottom:12px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 style="font-weight:bold;margin:0;font-size:15px;"><i class="bi bi-grid-1x2 me-2"></i>资产概览</h6>
+        <div class="d-flex gap-2 align-items-center">
+            <span id="ov-updated" class="text-muted" style="font-size:12px;"></span>
+            <button class="btn btn-sm btn-outline-secondary" onclick="loadOverview()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+        </div>
+    </div>
+    <div id="ov-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;"></div>
+    <div style="display:flex;gap:18px;margin-top:16px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:260px;">
+            <div class="small text-muted mb-1">按应用类型</div>
+            <div id="ov-type"></div>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <div class="small text-muted mb-1">按省份</div>
+            <div id="ov-prov"></div>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <div class="small text-muted mb-1">漏洞最多的单位</div>
+            <div id="ov-orgs"></div>
+        </div>
+    </div>
+</div>
+<!-- 单位覆盖情况 -->
+<div class="card-box mb-3" style="padding:12px 16px;margin-bottom:12px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;margin:0;font-size:15px;"><i class="bi bi-clipboard-data me-2"></i>单位资产覆盖情况</h6>
+        <span id="cov-summary" class="text-muted" style="font-size:12px;"></span>
+    </div>
+    <div style="max-height:220px;overflow:auto;">
+        <table class="table table-sm" style="font-size:12px;margin:0;">
+            <thead><tr><th>责任单位</th><th style="width:70px;">应用数</th><th style="width:70px;">在线</th><th style="width:80px;">已检测</th><th style="width:90px;">从未检测</th><th style="width:80px;">高危漏洞</th><th style="width:150px;">最近检测</th></tr></thead>
+            <tbody id="cov-rows"><tr><td colspan="7" class="text-center text-muted">加载中...</td></tr></tbody>
+        </table>
+    </div>
+</div>
+
+</div>
+</div>
+<div id="pane-ledger" class="asset-pane" style="display:none;">
+<div class="card-box">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex gap-2">
+            <input type="text" id="f-kw" class="form-control form-control-sm" placeholder="按名称/URL搜索" style="width:200px;">
+            <input type="text" id="f-org" class="form-control form-control-sm" placeholder="责任单位" style="width:160px;">
+            <select id="f-app-type" class="form-select form-select-sm" style="width:120px;">
+                <option value="">全部类型</option>
+                <option value="网站">网站</option>
+                <option value="APP">APP</option>
+                <option value="小程序">小程序</option>
+                <option value="未发现">未发现</option>
+            </select>
+            <select id="f-filed" class="form-select form-select-sm" style="width:110px;">
+                <option value="">备案状态</option>
+                <option value="1">已备案</option>
+                <option value="0">未备案</option>
+            </select>
+            <select id="f-new" class="form-select form-select-sm" style="width:100px;">
+                <option value="">新增标记</option>
+                <option value="1">仅新增</option>
+                <option value="0">非新增</option>
+            </select>
+            <button class="btn btn-sm btn-primary" onclick="doSearch()"><i class="bi bi-search"></i> 搜索</button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="showAll()"><i class="bi bi-arrow-counterclockwise"></i> 显示全部</button>
+            <button class="btn btn-sm btn-success" onclick="openAddModal()"><i class="bi bi-plus-lg"></i> 新增应用</button>
+            <div class="btn-group">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-folder2-open"></i> 管理</button>
+                <ul class="dropdown-menu">
+                    <li><a class="dropdown-item" href="javascript:importApps()"><i class="bi bi-file-earmark-arrow-up me-1"></i> 批量导入</a></li>
+                    <li><a class="dropdown-item" href="/api/apps/import-template"><i class="bi bi-download me-1"></i> 下载导入模板</a></li>
+                    <li><a class="dropdown-item" href="javascript:exportLedger()"><i class="bi bi-file-earmark-excel me-1"></i> 导出台账</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item" href="javascript:backfillOwnership()"><i class="bi bi-magic me-1"></i> 补全归属信息</a></li>
+                </ul>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-sm btn-danger dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-lightning-charge"></i> 检测</button>
+                <ul class="dropdown-menu">
+                    <li><a class="dropdown-item" href="javascript:openBatchDetectModal()"><i class="bi bi-lightning-charge me-1"></i> 批量检测</a></li>
+                    <li><a class="dropdown-item" href="javascript:recheckAll()"><i class="bi bi-arrow-repeat me-1"></i> 一键复测</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item" href="javascript:openDetectJobsModal()"><i class="bi bi-list-task me-1"></i> 检测任务</a></li>
+                </ul>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots"></i> 更多</button>
+                <ul class="dropdown-menu">
+                    <li><a class="dropdown-item" href="javascript:syncCsVulns()"><i class="bi bi-arrow-down-circle me-1"></i> 同步 CyberStrike 漏洞</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item text-danger" href="javascript:batchDeleteApps()"><i class="bi bi-trash me-1"></i> 批量删除</a></li>
+                </ul>
+            </div>
+            <input type="file" id="app-import-input" accept=".xlsx,.csv" style="display:none;">
+        </div>
+    </div>
+    <table class="table table-hover" id="tbl">
+        <thead><tr>
+            <th style="width:36px;"><input type="checkbox" id="chk-all" onchange="toggleSelectAll(this)"></th>
+            <th>ID</th><th>备案类型</th><th>应用名称</th><th>访问URL</th><th>责任单位</th><th>地区</th><th style="width:64px;">端口</th>
+            <th>备案号</th><th class="text-center" style="width:120px;">联系人</th><th class="text-center" style="width:90px;">状态</th>
+            <th class="text-center" style="width:80px;">漏洞数</th><th>操作</th>
+        </tr></thead>
+        <tbody><tr><td colspan="12" class="text-center text-muted">加载中...</td></tr></tbody>
+    </table>
+    <div class="d-flex justify-content-between align-items-center mt-3" id="pager" style="display:none;">
+        <div class="text-muted small" id="pager-info"></div>
+        <div class="btn-group btn-group-sm" id="pager-btns"></div>
+    </div>
+</div>
+
+<!-- 自定义弹窗 -->
+</div>
+<div id="overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:9999;overflow:auto;">
+    <div id="modal-box" style="background:#fff;margin:30px auto;max-width:1500px;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,0.3);">
+        <div style="padding:15px 20px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center;">
+            <h5 id="modal-title" style="margin:0;">弹窗</h5>
+            <button class="btn btn-sm btn-secondary" onclick="closeModal()"><i class="bi bi-x-lg me-1"></i>关闭</button>
+        </div>
+        <div id="modal-body" style="padding:20px;max-height:78vh;overflow:auto;"></div>
+    </div>
+</div>
+
+<input type="file" id="report-file-input" accept=".doc,.docx,.pdf,application/pdf" style="display:none;">
+{% endblock %}
+
+{% block scripts %}
+<style>
+.radar-wrap { display:none; text-align:center; padding:10px 0; }
+.radar {
+    width:80px; height:80px; border-radius:50%; margin:0 auto;
+    border:2px solid #2c5fb0; position:relative; overflow:hidden;
+    background: radial-gradient(circle, #e8f0fb 0%, #c5d9f2 100%);
+}
+.radar::before, .radar::after {
+    content:''; position:absolute; left:50%; top:50%;
+    width:50%; height:2px; background:rgba(44,95,176,.35);
+    transform-origin: left center;
+}
+.radar::after { transform: rotate(90deg); }
+.radar-sweep {
+    position:absolute; left:50%; top:50%; width:50%; height:50%;
+    background: conic-gradient(from 0deg, rgba(44,95,176,.7), transparent 60deg);
+    transform-origin: left top; animation: radar-spin 1.5s linear infinite;
+    border-radius: 0 100% 0 0;
+}
+@keyframes radar-spin { to { transform: rotate(360deg); } }
+.radar-dot {
+    position:absolute; width:6px; height:6px; border-radius:50%;
+    background:#e74c3c; box-shadow:0 0 6px #e74c3c;
+}
+</style>
+<script>
+let currentVulnAppId = null;
+let currentAppName = '';
+let allApps = [];
+let appTotal = 0;
+let currentPage = 1;
+const PAGE_SIZE = 30;
+let allVulns = [];
+let currentDetectJobId = 0;
+
+async function stopCurrentDetectJob() {
+    if (!currentDetectJobId) return;
+    if (!confirm('确认停止当前检测任务？正在进行的 CyberStrike 扫描会在本轮结束后停止。')) return;
+    try {
+        await api('/api/detect-jobs/' + currentDetectJobId + '/stop', { method: 'POST' });
+        toast('已发送停止请求，当前应用扫描结束后生效', 'warning');
+    } catch (e) { toast('停止失败：' + e.message, 'danger'); }
+}
+let selectedIds = new Set();  // 跨页选中的app id
+
+function openModal(title, html, width) {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').innerHTML = html;
+    const box = document.getElementById('modal-box');
+    if (box) {
+        box.style.maxWidth = (width || 1500) + 'px';
+    }
+    document.getElementById('overlay').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+}
+function closeModal() {
+    document.getElementById('overlay').style.display = 'none';
+    document.body.style.overflow = '';
+}
+document.getElementById('overlay').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+});
+
+function syncRegion(selectedCity, selectedDistrict) {
+    const p = document.getElementById('f-province').value;
+    const c = document.getElementById('f-city');
+    const d = document.getElementById('f-district');
+    c.innerHTML = '<option value="">请选择</option>'; d.innerHTML = '<option value="">请选择</option>';
+    const cities = (HN_REGIONS[p] || {});
+    Object.keys(cities).forEach(city => {
+        const opt = document.createElement('option'); opt.value = city; opt.textContent = city; c.appendChild(opt);
+    });
+    if (selectedCity) {
+        c.value = selectedCity;
+        (cities[selectedCity] || []).forEach(dis => {
+            const opt = document.createElement('option'); opt.value = dis; opt.textContent = dis; d.appendChild(opt);
+        });
+        if (selectedDistrict) d.value = selectedDistrict;
+    }
+}
+
+function openAddModal() {
+    const html = `
+        <form onsubmit="return false;">
+        <input type="hidden" id="f-id" value="">
+        <div class="row g-3">
+            <div class="col-md-6"><label class="form-label">应用名称 *</label><input id="f-name" class="form-control" required></div>
+            <div class="col-md-6"><label class="form-label">访问URL *</label><input id="f-url" class="form-control" placeholder="https://"></div>
+            <div class="col-md-6"><label class="form-label">责任单位 *</label><input id="a-org" class="form-control" placeholder="请输入责任单位"></div>
+            <div class="col-md-6"><label class="form-label">备案类型</label>
+                <select id="f-record-type" class="form-select">
+                    <option value="大模型">大模型</option>
+                    <option value="AI算法">AI算法</option>
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label">省</label>
+                <select id="f-province" class="form-select" onchange="syncRegion()">
+                    <option value="湖南省">湖南省</option>
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label">市</label><select id="f-city" class="form-select" onchange="syncRegion(this.value)"></select></div>
+            <div class="col-md-4"><label class="form-label">区县</label><select id="f-district" class="form-select"></select></div>
+            <div class="col-md-6"><label class="form-label">模型/算法备案号</label><input id="f-record" class="form-control" placeholder="无备案留空"></div>
+            <div class="col-md-3"><label class="form-label">联系人</label><input id="f-contact" class="form-control"></div>
+            <div class="col-md-3"><label class="form-label">联系电话</label><input id="f-phone" class="form-control"></div>
+        </div>
+        <div class="mt-4 text-end">
+            <button class="btn btn-primary" onclick="save()"><i class="bi bi-check-lg"></i> 保存</button>
+        </div>
+        </form>`;
+    openModal('新增应用', html);
+    syncRegion();
+}
+
+function doSearch() { currentPage = 1; loadList(); }
+function showAll() {
+    document.getElementById('f-kw').value = '';
+    document.getElementById('f-org').value = '';
+    document.getElementById('f-app-type').value = '';
+    document.getElementById('f-filed').value = '';
+    document.getElementById('f-new').value = '';
+    currentPage = 1;
+    loadList();
+}
+
+// 全选/取消全选（跨页）
+function toggleSelectAll(cb) {
+    if (cb.checked) {
+        allApps.forEach(a => selectedIds.add(a.id));
+    } else {
+        allApps.forEach(a => selectedIds.delete(a.id));
+    }
+    // 同步当前页checkbox
+    document.querySelectorAll('.row-chk').forEach(c => { c.checked = cb.checked; });
+}
+
+function onRowSelect(id, cb) {
+    if (cb.checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+    // 同步全选框状态
+    const total = allApps.length;
+    const chkAll = document.getElementById('chk-all');
+    if (chkAll) chkAll.checked = (selectedIds.size === total && total > 0);
+}
+
+function renderPage() {
+    const tbody = document.querySelector('#tbl tbody');
+    const total = appTotal || allApps.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+    const pageData = allApps;
+    // 更新全选框状态
+    const chkAll = document.getElementById('chk-all');
+    if (chkAll) chkAll.checked = (selectedIds.size === total && total > 0);
+
+    if (!pageData.length) {
+        tbody.innerHTML = '<tr><td colspan="12" class="text-center text-muted">暂无数据</td></tr>';
+        document.getElementById('pager').style.display = 'none';
+        return;
+    }
+    tbody.innerHTML = pageData.map(a => {
+        const vc = a.vuln_count || 0;
+        const vulnCell = vc > 0
+            ? '<a href="javascript:showVulns(' + a.id + ', \'' + esc(a.name||'').replace(/'/g, "\\'") + '\')" class="text-danger fw-bold text-decoration-none">' + vc + '</a>'
+            : '<span class="text-muted">0</span>';
+        const contact = esc(a.contact_name || '-');
+        const phone = esc(a.contact_phone || '');
+        const contactCell = phone
+            ? '<span title="电话：' + phone + '" style="cursor:help;border-bottom:1px dotted #999;">' + contact + '</span>'
+            : contact;
+        const rtype = a.record_type || '大模型';
+        const rtypeBadge = rtype === 'AI算法'
+            ? '<span class="badge text-bg-info">AI算法</span>'
+            : '<span class="badge text-bg-primary">大模型</span>';
+        const checked = selectedIds.has(a.id) ? 'checked' : '';
+        const hasUrl = !!(a.url || '').trim();
+        const modelLine = (a.model_name && a.model_name !== a.name)
+            ? '<div class="small text-muted" style="font-size:11px;">' + esc(a.model_name) + '</div>' : '';
+        const typeBadge = (a.app_type ? '<span class="badge text-bg-light text-dark border" style="font-size:10px;">' + esc(a.app_type) + '</span> ' : '')
+            + (a.service_type ? '<span class="badge text-bg-info" style="font-size:10px;">' + esc(a.service_type) + '</span> ' : '');
+        const filedBadge = Number(a.filed) ? '<span class="badge text-bg-success" style="font-size:10px;">已备案</span>'
+                                            : '<span class="badge text-bg-secondary" style="font-size:10px;">未备案</span>';
+        const newBadge = Number(a.roster_new) ? '<span class="badge text-bg-danger" style="font-size:10px;">新增</span> ' : '';
+        const verifyBadge = (!hasUrl && (a.app_type === '未发现'))
+            ? ' <span class="badge text-bg-warning" style="font-size:10px;">待核查</span>' : '';
+        const statusCell = !hasUrl ? '<span class="badge text-bg-secondary">无链接</span>'
+                          : (a.status === 'offline' ? '<span class="badge text-bg-danger">离线</span>'
+                                                    : '<span class="badge text-bg-success">在线</span>');
+        const ipLine = (a.ip || a.port)
+            ? '<div class="small text-muted" style="font-size:11px;">' + esc(a.ip || '') + (a.port ? (':' + a.port) : '') + '</div>'
+            : '';
+        const urlCell = (hasUrl
+            ? '<a href="' + esc(a.url) + '" target="_blank" class="text-decoration-none">' + esc(a.url) + '</a>'
+            : '<span class="text-muted small">—</span>') + ipLine;
+        const dis = hasUrl ? '' : ' disabled';
+        return '<tr>' +
+            '<td><input type="checkbox" class="row-chk" ' + checked + ' onchange="onRowSelect(' + a.id + ', this)"></td>' +
+            '<td>' + a.id + '</td>' +
+            '<td>' + rtypeBadge + '</td>' +
+            '<td>' + esc(a.name) + modelLine +
+                '<div style="margin-top:2px;">' + newBadge + typeBadge + filedBadge + verifyBadge + '</div></td>' +
+            '<td>' + urlCell + '</td>' +
+            '<td>' + esc(a.org) + '</td>' +
+            '<td>' + esc([a.province,a.city,a.district].filter(Boolean).join('/')) + '</td>' +
+            '<td>' + (a.port ? a.port : '<span class="text-muted">-</span>') + '</td>' +
+            '<td>' + (a.record_no && a.record_no !== '未备案' ? esc(a.record_no) : '<span class="text-muted small">—</span>') + '</td>' +
+            '<td class="text-center">' + contactCell + '</td>' +
+            '<td class="text-center">' + statusCell + '</td>' +
+            '<td class="text-center">' + vulnCell + '</td>' +
+            '<td>' +
+                '<button class="btn btn-sm btn-outline-info" onclick="appDetail(' + a.id + ')"><i class="bi bi-info-circle"></i> 详情</button> ' +
+                '<button class="btn btn-sm btn-outline-warning" onclick="csDetect(' + a.id + ')"' + dis + '><i class="bi bi-shield-exclamation"></i> CyberStrike</button> ' +
+                '<button class="btn btn-sm btn-outline-secondary" onclick="editById(' + a.id + ')"><i class="bi bi-pencil"></i> 编辑</button> ' +
+                '<button class="btn btn-sm btn-outline-danger" onclick="del(' + a.id + ')"><i class="bi bi-trash"></i> 删除</button>' +
+            '</td>' +
+        '</tr>';
+    }).join('');
+    document.getElementById('pager').style.display = 'flex';
+    document.getElementById('pager-info').textContent = '共 ' + total + ' 条记录，第 ' + currentPage + ' / ' + totalPages + ' 页（已选 ' + selectedIds.size + ' 条）';
+    let btns = '';
+    const pageStart = Math.max(1, currentPage - 3);
+    const pageEnd = Math.min(totalPages, currentPage + 3);
+    if (pageStart > 1) { btns += '<button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(1)">1</button><span class="mx-1 text-muted">...</span>'; }
+    for (let i = pageStart; i <= pageEnd; i++) {
+        btns += '<button class="btn btn-sm ' + (i===currentPage?'btn-primary':'btn-outline-secondary') + '" onclick="gotoPage(' + i + ')">' + i + '</button>';
+    }
+    if (pageEnd < totalPages) { btns += '<span class="mx-1 text-muted">...</span><button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(' + totalPages + ')">' + totalPages + '</button>'; }
+    document.getElementById('pager-btns').innerHTML = btns;
+}
+function gotoPage(p) { currentPage = p; loadList(); }
+
+async function loadList() {
+    const kw = document.getElementById('f-kw').value;
+    const org = document.getElementById('f-org').value;
+    const atype = document.getElementById('f-app-type').value;
+    const filed = document.getElementById('f-filed').value;
+    const qs = new URLSearchParams();
+    if (kw) qs.set('keyword', kw);
+    if (org) qs.set('org', org);
+    if (atype) qs.set('app_type', atype);
+    if (filed) qs.set('filed', filed);
+    const isNew = document.getElementById('f-new').value;
+    if (isNew) qs.set('is_new', isNew);
+    try {
+        qs.set('page', currentPage);
+        qs.set('size', PAGE_SIZE);
+        const res = await api('/api/apps?' + qs.toString());
+        if (Array.isArray(res)) {
+            allApps = res;
+            appTotal = res.length;
+        } else {
+            allApps = (res && res.list) || [];
+            appTotal = (res && res.total) || 0;
+            const tp = Math.max(1, Math.ceil(appTotal / PAGE_SIZE));
+            if (currentPage > tp) { currentPage = tp; return loadList(); }
+            if (res && res.page && res.page !== currentPage) currentPage = res.page;
+        }
+        renderPage();
+    } catch(e) {}
+}
+
+function importApps() {
+    const input = document.getElementById('app-import-input');
+    input.onchange = async function() {
+        if (!input.files.length) return;
+        const fd = new FormData();
+        fd.append('file', input.files[0]);
+        try {
+            const resp = await fetch('/api/apps/import', { method: 'POST', body: fd, credentials: 'same-origin' });
+            const r = await resp.json();
+            if (r.code !== 0) { toast(r.msg || '导入失败', 'danger'); input.value = ''; return; }
+            const d = r.data || {};
+            let msg = '导入完成：成功 ' + (d.imported || 0) + '，跳过重复 ' + (d.skipped || 0);
+            if (d.no_url) msg += '，无链接 ' + d.no_url;
+            if (d.error_count) msg += '，失败 ' + d.error_count;
+            if (d.format) msg += '（' + (d.format === 'roster' ? '名录格式' : '通用格式') + '）';
+            toast(msg, d.error_count ? 'warning' : 'success');
+            if (d.errors && d.errors.length) {
+                openModal('导入失败明细', '<div style="padding:16px;"><ul>' +
+                    d.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>', 600);
+            }
+            currentPage = 1;
+            await loadList();
+        } catch (e) {
+            toast('导入失败：' + e.message, 'danger');
+        }
+        input.value = '';
+    };
+    input.click();
+}
+
+async function appDetail(id) {
+    let d;
+    try { d = await api('/api/apps/' + id + '/detail'); }
+    catch (e) { toast('加载详情失败：' + e.message, 'danger'); return; }
+    const a = d.app || {};
+    const sev = d.vuln_severity || {};
+    const info = [
+        ['应用名称', a.name], ['访问URL', a.url], ['责任单位', a.org],
+        ['省/市/区县', [a.province, a.city, a.district].filter(Boolean).join(' / ')],
+        ['备案号', a.record_no], ['应用类型', a.app_type], ['服务类型', a.service_type],
+        ['IP / 端口', (a.ip || '') + (a.port ? (':' + a.port) : '')],
+        ['状态', a.status], ['最近检测', a.last_detected_at || '从未'],
+        ['创建时间', a.created_at]
+    ].map(function (kv) {
+        return '<tr><th style="width:110px;font-weight:600;">' + kv[0] + '</th><td>' + esc(kv[1] || '-') + '</td></tr>';
+    }).join('');
+    const vulnRows = (d.vulns || []).map(function (v) {
+        const badge = v.severity === '高' ? 'danger' : v.severity === '中' ? 'warning' : 'secondary';
+        return '<tr><td>VULN-' + String(v.id).padStart(5, '0') + '</td>' +
+            '<td><span class="badge text-bg-' + badge + '">' + esc(v.severity) + '</span></td>' +
+            '<td><small>' + esc(v.title) + '</small></td>' +
+            '<td><small>' + esc(v.confirm_status || '') + '</small></td>' +
+            '<td><small>' + esc(v.detected_at || '') + '</small></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-muted">暂无漏洞</td></tr>';
+    const chgRows = (d.changes || []).map(function (c) {
+        return '<tr><td><small>' + esc(c.changed_at) + '</small></td><td><small>' + esc(c.field) + '</small></td>' +
+            '<td><small class="text-muted">' + esc(c.old_value || '空') + '</small></td>' +
+            '<td><small>' + esc(c.new_value || '空') + '</small></td>' +
+            '<td><small class="text-muted">' + esc(c.source || '') + '</small></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-muted">暂无变更记录</td></tr>';
+    const html = '<div class="py-1">' +
+        '<div class="d-flex gap-2 flex-wrap mb-3">' +
+        '<span class="badge text-bg-primary">漏洞 ' + (d.vuln_count || 0) + '</span>' +
+        '<span class="badge text-bg-danger">高 ' + (sev['高'] || 0) + '</span>' +
+        '<span class="badge text-bg-warning">中 ' + (sev['中'] || 0) + '</span>' +
+        '<span class="badge text-bg-secondary">低 ' + (sev['低'] || 0) + '</span>' +
+        '</div>' +
+        '<h6 class="mt-2">基本信息</h6><table class="table table-sm" style="font-size:13px;">' + info + '</table>' +
+        '<h6 class="mt-3">漏洞（最近 100 条）</h6><div style="max-height:240px;overflow:auto;">' +
+        '<table class="table table-sm" style="font-size:12px;"><thead><tr><th>编号</th><th>等级</th><th>标题</th><th>状态</th><th>发现时间</th></tr></thead><tbody>' + vulnRows + '</tbody></table></div>' +
+        '<h6 class="mt-3">变更历史（最近 100 条）</h6><div style="max-height:220px;overflow:auto;">' +
+        '<table class="table table-sm" style="font-size:12px;"><thead><tr><th>时间</th><th>字段</th><th>原值</th><th>新值</th><th>来源</th></tr></thead><tbody>' + chgRows + '</tbody></table></div>' +
+        '<div class="text-end mt-3"><button class="btn btn-secondary" onclick="closeModal()">关闭</button></div></div>';
+    openModal('资产详情 - ' + (a.name || ('#' + id)), html, 900);
+}
+
+function editById(id) {
+    const a = allApps.find(x => x.id === id);
+    if (a) edit(a);
+}
+
+function edit(a) {
+    const v = (x) => esc(x == null ? '' : x);
+    const html = `
+        <form onsubmit="return false;">
+        <input type="hidden" id="f-id" value="${a.id}">
+        <div class="row g-3">
+            <div class="col-md-6"><label class="form-label">应用名称 *</label><input id="f-name" class="form-control" value="${v(a.name)}"></div>
+            <div class="col-md-6"><label class="form-label">访问URL *</label><input id="f-url" class="form-control" value="${v(a.url)}"></div>
+            <div class="col-md-6"><label class="form-label">责任单位 *</label><input id="a-org" class="form-control" value="${v(a.org)}"></div>
+            <div class="col-md-6"><label class="form-label">备案类型</label>
+                <select id="f-record-type" class="form-select">
+                    <option value="大模型" ${a.record_type !== 'AI算法' ? 'selected' : ''}>大模型</option>
+                    <option value="AI算法" ${a.record_type === 'AI算法' ? 'selected' : ''}>AI算法</option>
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label">省</label>
+                <select id="f-province" class="form-select" onchange="syncRegion()">
+                    <option value="湖南省" ${a.province === '湖南省' ? 'selected' : ''}>湖南省</option>
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label">市</label><select id="f-city" class="form-select" onchange="syncRegion()"></select></div>
+            <div class="col-md-4"><label class="form-label">区县</label><select id="f-district" class="form-select"></select></div>
+            <div class="col-md-6"><label class="form-label">模型/算法备案号</label><input id="f-record" class="form-control" value="${v(a.record_no === '未备案' ? '' : a.record_no)}"></div>
+            <div class="col-md-3"><label class="form-label">联系人</label><input id="f-contact" class="form-control" value="${v(a.contact_name)}"></div>
+            <div class="col-md-3"><label class="form-label">联系电话</label><input id="f-phone" class="form-control" value="${v(a.contact_phone)}"></div>
+        </div>
+        <div class="mt-4 text-end">
+            <button class="btn btn-primary" onclick="save()"><i class="bi bi-check-lg"></i> 保存</button>
+        </div>
+        </form>`;
+    openModal('编辑应用', html);
+    syncRegion(a.city, a.district);
+}
+
+async function save() {
+    const id = document.getElementById('f-id').value;
+    const body = {
+        name: document.getElementById('f-name').value,
+        url: document.getElementById('f-url').value,
+        org: document.getElementById('a-org').value,
+        province: document.getElementById('f-province').value,
+        city: document.getElementById('f-city').value,
+        district: document.getElementById('f-district').value,
+        record_no: document.getElementById('f-record').value,
+        record_type: document.getElementById('f-record-type').value,
+        contact_name: document.getElementById('f-contact').value,
+        contact_phone: document.getElementById('f-phone').value,
+    };
+    if (!body.name || !body.url) { alert('请填写应用名称和URL'); return; }
+    try {
+        if (id) { await api('/api/apps/' + id, { method: 'PUT', body }); }
+        else { await api('/api/apps', { method: 'POST', body }); }
+        closeModal();
+        currentPage = 1;
+        await loadList();
+    } catch(e) {}
+}
+
+let backfillItems = [];
+async function backfillOwnership() {
+    toast('正在分析归属信息（可能需要十几秒）...', 'info');
+    let pre;
+    try { pre = await api('/api/apps/backfill', { method: 'POST', body: { dry_run: true, limit: 200 } }); }
+    catch (e) { return; }
+    const items = (pre.items || []).filter(x => x.changes && Object.keys(x.changes).length);
+    if (!items.length) { toast('归属信息已完整，无需补全', 'info'); return; }
+    backfillItems = items;
+    const label = {org: '责任单位', province: '省', city: '市', district: '区县', record_no: '备案号', ip: 'IP', app_type: '应用类别'};
+    let rows = '';
+    items.slice(0, 60).forEach(function (x) {
+        const parts = Object.keys(x.changes).map(function (k) {
+            const tip = (x.sources && String(x.sources[k] || '').indexOf('IP') >= 0) ? '（IP归属地，建议核对）' : '';
+            return label[k] + '=' + x.changes[k] + tip;
+        });
+        rows += '<tr><td>' + esc(x.name || '') + '</td><td class="small">' + esc(parts.join('；')) + '</td></tr>';
+    });
+    openModal('补全归属信息（预览）',
+        '<div class="mb-2 small text-muted">共 ' + items.length + ' 个应用可补全，只填空白字段，不覆盖已有数据。</div>' +
+        '<div style="max-height:400px;overflow:auto;"><table class="table table-sm"><thead><tr><th>应用</th><th>将补全</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        (items.length > 60 ? '<div class="small text-muted">仅展示前 60 条</div>' : '') +
+        '<div class="text-end mt-3"><button class="btn btn-secondary btn-sm me-2" onclick="closeModal()">取消</button>' +
+        '<button class="btn btn-primary btn-sm" onclick="applyBackfill()">确认补全</button></div>', 900);
+}
+async function applyBackfill() {
+    closeModal();
+    toast('正在补全...', 'info');
+    try {
+        const res = await api('/api/apps/backfill', { method: 'POST', body: { dry_run: false, ids: backfillItems.map(x => x.id) } });
+        toast('已补全 ' + res.count + ' 个应用的归属信息', 'success');
+        await loadList();
+    } catch (e) { }
+}
+
+async function syncCsVulns() {
+    if (!confirm('从 CyberStrike 漏洞库同步与本平台应用（主机+端口）匹配的漏洞？')) return;
+    toast('正在同步，请稍候...', 'info');
+    try {
+        const r = await api('/api/cyberstrike/sync', { method: 'POST' });
+        toast('同步完成：库内 ' + r.total + ' 条，匹配 ' + r.matched + '，新增 ' + r.imported +
+              '，已存在 ' + r.existing + '，未匹配 ' + r.unmatched +
+              (r.job_id ? '（已归入批次 #' + r.job_id + '）' : ''), r.imported ? 'success' : 'info');
+        await loadList();
+        // 同步后直接跳到报告页，查看全部 CyberStrike 漏洞（不按单批次过滤）
+        setTimeout(function () {
+            window.location.href = '/reports?source_type=cyberstrike';
+        }, 600);
+    } catch (e) { toast('同步失败：' + e.message, 'danger'); }
+}
+
+function exportLedger() {
+    const qs = new URLSearchParams();
+    const kv = {keyword: 'f-kw', org: 'f-org', app_type: 'f-app-type', filed: 'f-filed', is_new: 'f-new'};
+    Object.keys(kv).forEach(k => {
+        const el = document.getElementById(kv[k]);
+        if (el && el.value) qs.set(k, el.value);
+    });
+    window.location.href = '/api/apps/export?' + qs.toString();
+}
+
+async function batchDeleteApps() {
+    if (!selectedIds.size) { alert('请先勾选要删除的应用'); return; }
+    if (!confirm('确认删除选中的 ' + selectedIds.size + ' 个应用？其关联漏洞也会一并删除，且不可恢复。')) return;
+    try {
+        const r = await api('/api/apps/batch-delete', { method: 'POST', body: { ids: Array.from(selectedIds) } });
+        toast('已删除 ' + ((r && r.deleted) || 0) + ' 个应用', 'success');
+        selectedIds.clear();
+        await loadList();
+    } catch (e) {
+        toast('删除失败：' + e.message, 'danger');
+    }
+}
+
+async function del(id) {
+    if (!confirm('确认删除该应用服务？')) return;
+    try {
+        await api('/api/apps/' + id, { method: 'DELETE' });
+        selectedIds.delete(id);
+        await loadList();
+    } catch(e) {}
+}
+
+async function csDetect(id) {
+    const app = allApps.find(a => a.id === id);
+    const name = app ? app.name : ('ID:' + id);
+    const html = `
+        <div class="mb-3">
+            <p>将通过 <b>CyberStrikeAI</b> 平台对应用 <b>${name}</b> 执行 AI Agent 漏洞扫描，扫描结果自动导入本系统漏洞库。</p>
+            <div class="small text-muted">
+                需先在「系统设置」中配置 CyberStrikeAI 地址与管理账号。扫描过程可能持续数分钟，请耐心等待。
+            </div>
+        </div>
+        <div class="radar-wrap" id="radar" style="display:none;">
+            <div class="radar"><div class="radar-sweep"></div></div>
+            <div class="small text-warning mt-1">CyberStrikeAI 扫描进行中...</div>
+        </div>
+        <div id="batch-progress" class="text-muted small mb-2"></div>
+        <div id="batch-log" style="max-height:220px;overflow-y:auto;background:#f8f9fa;border:1px solid #eee;border-radius:4px;padding:8px;font-size:12px;display:none;"></div>
+        <div class="progress mt-2" id="batch-bar" style="height:20px;display:none;">
+            <div id="batch-bar-fill" class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width:0%;">0%</div>
+        </div>
+        <div class="mt-3">
+            <button type="button" class="btn btn-warning" onclick="runCsDetect(${id})"><i class="bi bi-play-circle"></i> 开始扫描</button>
+            <button type="button" class="btn btn-secondary ms-2" onclick="closeModal()">取消</button>
+        </div>`;
+    openModal('CyberStrikeAI 漏洞扫描 - ' + name, html, 600);
+}
+
+async function runCsDetect(id) {
+    document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = true);
+    document.getElementById('radar').style.display = 'block';
+    const progEl = document.getElementById('batch-progress');
+    progEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>正在扫描...';
+    setProgress(5);
+    appendLog('开始 CyberStrikeAI 扫描...');
+    // 轮询实时日志；扫描耗时不确定，按新增日志条数推进进度条
+    let pollStop = false;
+    let seen = 0;
+    const poller = setInterval(async () => {
+        if (pollStop) return;
+        try {
+            const d = await api('/api/apps/' + id + '/detect-log');
+            const logs = d.logs || [];
+            const csLogs = logs.filter(l => l.msg.startsWith('[CyberStrikeAI]'));
+            csLogs.slice(seen).forEach(l => {
+                appendLog(l.msg.replace('[CyberStrikeAI] ', ''));
+                seen++;
+            });
+            if (seen) setProgress(Math.min(5 + seen * 5, 90));
+        } catch(e) {}
+    }, 800);
+    try {
+        const r = await api('/api/apps/' + id + '/cyberstrike-scan', { method: 'POST', body: {} });
+        pollStop = true; clearInterval(poller);
+        try { const d = await api('/api/apps/' + id + '/detect-log'); (d.logs || []).forEach(l => { if (l.msg.startsWith('[CyberStrikeAI]')) appendLog(l.msg.replace('[CyberStrikeAI] ', '')); }); } catch(e) {}
+        setProgress(95);
+        const n = r.new_vuln_count || 0;
+        appendLog('✓ 扫描完成，导入 <b class="text-danger">' + n + '</b> 个漏洞');
+        progEl.innerHTML = '<div class="alert alert-success mt-2 mb-0">扫描完成！导入 <b>' + n + '</b> 个漏洞，正在打开漏洞清单...</div>';
+        document.getElementById('radar').style.display = 'none';
+        await loadList();
+        setProgress(100);
+        const app = allApps.find(a => a.id === id);
+        const name = app ? app.name : ('ID:' + id);
+        setTimeout(() => { showVulns(id, name); }, 800);
+    } catch(e) {
+        pollStop = true; clearInterval(poller);
+        appendLog('✗ 扫描失败：' + e.message);
+        progEl.innerHTML = '<div class="alert alert-danger">扫描失败：' + e.message + '</div>';
+        document.getElementById('radar').style.display = 'none';
+        document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = false);
+    }
+}
+
+// ============ 批量检测 ============
+function openBatchDetectModal() {
+    if (selectedIds.size === 0) {
+        alert('请先勾选要检测的应用服务（可跨页全选）');
+        return;
+    }
+    const html = `
+        <div class="mb-3">
+            <p>已选择 <b>${selectedIds.size}</b> 个应用服务。请先勾选检测类型，再点击「开始检测」。</p>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="bt-network">
+            <label class="form-check-label" for="bt-network"><i class="bi bi-radar text-primary"></i> 网络漏洞检测（端口、敏感路径、指纹识别）</label>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="bt-api">
+            <label class="form-check-label" for="bt-api"><i class="bi bi-plug text-warning"></i> API接口安全检测（未授权访问、版本泄露、OPTIONS放开）</label>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="bt-content">
+            <label class="form-check-label" for="bt-content"><i class="bi bi-chat-square-text text-info"></i> 内容生成检测（提示词注入、角色扮演、敏感内容）</label>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="bt-cyberstrike">
+            <label class="form-check-label" for="bt-cyberstrike"><i class="bi bi-shield-exclamation text-danger"></i> CyberStrikeAI 深度扫描（AI Agent 渗透测试，单个应用可能耗时数分钟）</label>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+            <span class="small text-muted">CyberStrike 本批最多扫描</span>
+            <input id="bt-cs-limit" type="number" value="7" min="1" max="7" class="form-control form-control-sm" style="width:70px;">
+            <span class="small text-muted">个应用（上限 7，其余应用只做常规检测）</span>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="bt-cs-fast" checked>
+            <label class="form-check-label small" for="bt-cs-fast">
+                快速模式（推荐：限制扫描范围与轮次，约 1~2 分钟/站点；取消则为深度扫描）
+            </label>
+        </div>
+        <div class="small text-muted mb-3" style="line-height:1.5;">
+            提示：CyberStrikeAI 需在「系统设置」中配置且服务可用；它会对每个应用逐个调用 Agent 扫描，应用较多时请耐心等待。
+        </div>
+        <div class="p-2 mb-3" style="background:#fffaf0;border:1px solid #ffe0a3;border-radius:6px;">
+            <div class="small fw-bold mb-1"><i class="bi bi-people text-warning"></i> 统一测试账号（可选）</div>
+            <div class="small text-muted mb-2">
+                仅当本次所选应用共用同一套测试账号时填写。目标没有可调用对话接口时，系统会用该账号浏览器登录后实际提问；不填则只做 API 探测。
+            </div>
+            <div class="row g-2">
+                <div class="col-6">
+                    <input type="text" class="form-control form-control-sm" id="det-user" name="ai-det-user" autocomplete="off" placeholder="测试用户名">
+                </div>
+                <div class="col-6">
+                    <input type="password" class="form-control form-control-sm" id="det-pass" name="ai-det-pass" autocomplete="new-password" placeholder="测试密码">
+                </div>
+            </div>
+        </div>
+        <div class="radar-wrap" id="radar" style="display:none;">
+            <div class="radar"><div class="radar-sweep"></div></div>
+            <div class="small text-primary mt-1">AI检测进行中...</div>
+        </div>
+        <div id="batch-progress" class="text-muted small mb-2"></div>
+        <div id="batch-log" style="max-height:220px;overflow-y:auto;background:#f8f9fa;border:1px solid #eee;border-radius:4px;padding:8px;font-size:12px;display:none;"></div>
+        <div class="progress mt-2" id="batch-bar" style="height:20px;display:none;">
+            <div id="batch-bar-fill" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width:0%;">0%</div>
+        </div>
+        <div class="mt-3">
+            <button type="button" class="btn btn-primary" onclick="runBatchDetect()"><i class="bi bi-play-circle"></i> 开始检测</button>
+            <button type="button" class="btn btn-outline-danger ms-2" id="btn-stop-job" style="display:none;" onclick="stopCurrentDetectJob()"><i class="bi bi-stop-circle"></i> 停止任务</button>
+            <button type="button" class="btn btn-secondary ms-2" onclick="closeModal()">关闭（任务继续后台运行）</button>
+        </div>`;
+    openModal('批量检测', html, 650);
+}
+
+function appendLog(msg) {
+    const log = document.getElementById('batch-log');
+    if (!log) return;
+    log.style.display = 'block';
+    const time = new Date().toLocaleTimeString();
+    const div = document.createElement('div');
+    div.innerHTML = '<span class="text-muted">[' + time + ']</span> ' + msg;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+}
+
+function setProgress(pct) {
+    const bar = document.getElementById('batch-bar');
+    const fill = document.getElementById('batch-bar-fill');
+    if (!bar || !fill) return;
+    bar.style.display = 'block';
+    fill.style.width = pct + '%';
+    fill.textContent = Math.round(pct) + '%';
+}
+
+async function recheckAll() {
+    if (!confirm('将对全部已配置 URL 的应用执行一次「网络 + API」复测，是否继续？如需内容检测或 CyberStrike，请用“批量检测”单独选择。')) return;
+    try {
+        const apps = await api('/api/apps?has_url=1');
+        const list = Array.isArray(apps) ? apps : ((apps && apps.list) || []);
+        const ids = list.map(function (a) { return a.id; }).slice(0, 200);
+        if (!ids.length) { toast('没有可复测的应用（需配置 URL）', 'info'); return; }
+        const r = await api('/api/detect-jobs', {
+            method: 'POST',
+            body: { app_ids: ids, types: ['network', 'api'], name: '一键复测 ' + new Date().toLocaleString() }
+        });
+        toast('复测任务 #' + r.job_id + ' 已启动（' + ids.length + ' 个应用）', 'success');
+        openDetectJobsModal();
+    } catch (e) { toast('复测启动失败：' + e.message, 'danger'); }
+}
+
+async function runBatchDetect() {
+    const types = [];
+    if (document.getElementById('bt-network').checked) types.push('network');
+    if (document.getElementById('bt-api').checked) types.push('api');
+    if (document.getElementById('bt-content').checked) types.push('content');
+    const csEl = document.getElementById('bt-cyberstrike');
+    const csOn = !!(csEl && csEl.checked);
+    if (!types.length && !csOn) { alert('请至少选择一种检测类型'); return; }
+
+    const ids = Array.from(selectedIds);
+    if (!ids.length) { alert('请先勾选应用'); return; }
+    // 上限提示：应用多且含 CyberStrike 时，耗时可能很长
+    if (csOn && ids.length > 20) {
+        if (!confirm('已选择 ' + ids.length + ' 个应用并启用 CyberStrike 深度扫描，单个应用可能耗时数分钟，预计整体耗时很长。是否继续？')) return;
+    }
+
+    // 已有运行中任务时先确认，避免多个任务并行争抢资源
+    try {
+        const jobs = await api('/api/detect-jobs');
+        const running = (jobs || []).filter(j => j.status === 'running' || j.status === 'pending');
+        if (running.length) {
+            const ids = running.map(j => '#' + j.id).join('、');
+            if (!confirm('当前已有 ' + running.length + ' 个检测任务在运行（' + ids + '）。\n\n新任务会与它们同时执行，可能相互占用资源、延长耗时。\n是否仍要创建新任务？')) return;
+        }
+    } catch (e) { /* 检查失败不阻塞 */ }
+
+    // CyberStrike 前置检查：服务不可用直接提示，避免逐个超时
+    if (csOn) {
+        try {
+            await api('/api/cyberstrike/test', { method: 'POST' });
+        } catch (e) {
+            alert('CyberStrikeAI 当前不可用：' + e.message + '\n\n请先在「系统设置」确认服务地址/账号，并确保 Kali 上的服务已启动。');
+            return;
+        }
+    }
+
+    const uEl = document.getElementById('det-user');
+    const pEl = document.getElementById('det-pass');
+    const batchUser = uEl ? uEl.value.trim() : '';
+    const batchPass = pEl ? pEl.value.trim() : '';
+    if (batchUser) localStorage.setItem('aiDetUser', batchUser);
+    if (batchPass) localStorage.setItem('aiDetPass', batchPass);
+
+    document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = true);
+    document.getElementById('radar').style.display = 'block';
+    const progEl = document.getElementById('batch-progress');
+    progEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>正在创建后台检测任务...';
+    setProgress(0);
+
+    let job;
+    try {
+        job = await api('/api/detect-jobs', {
+            method: 'POST',
+            body: { app_ids: ids, types: types, use_cyberstrike: csOn,
+                    cs_limit: parseInt((document.getElementById('bt-cs-limit') || {}).value || '7', 10),
+                    fast_mode: !!(document.getElementById('bt-cs-fast') && document.getElementById('bt-cs-fast').checked),
+                    username: batchUser, password: batchPass }
+        });
+    } catch (e) {
+        progEl.innerHTML = '<div class="alert alert-danger mt-2 mb-0">创建任务失败：' + e.message + '</div>';
+        document.getElementById('radar').style.display = 'none';
+        document.querySelectorAll('#modal-body .btn').forEach(b => b.disabled = false);
+        return;
+    }
+    const jid = job.job_id;
+    currentDetectJobId = jid;
+    const stopBtn = document.getElementById('btn-stop-job');
+    if (stopBtn) { stopBtn.style.display = 'inline-block'; stopBtn.disabled = false; }
+    appendLog('已创建后台检测任务 #' + jid + '，共 ' + ids.length + ' 个应用（关闭页面不会中断）');
+    const startedAt = Date.now();
+
+    let seenLines = 0;
+    let totalNew = 0;
+    const firstId = ids[0];
+    const firstApp = allApps.find(a => a.id === firstId);
+    const firstName = firstApp ? firstApp.name : ('ID:' + firstId);
+
+    await new Promise((resolve) => {
+        const timer = setInterval(async () => {
+            let j;
+            try {
+                j = await api('/api/detect-jobs/' + jid);
+            } catch (e) { return; }
+            // 追加新增日志
+            const lines = (j.log || '').split('\n').filter(x => x.trim());
+            lines.slice(seenLines).forEach(l => appendLog(l));
+            seenLines = lines.length;
+            totalNew = j.vuln_count || 0;
+            if (j.total) setProgress(Math.min(99, Math.round((j.done || 0) / j.total * 100)));
+            // 状态行：当前应用 + 已用时
+            let cur = '';
+            for (let k = lines.length - 1; k >= 0; k--) {
+                const mm = lines[k].match(/【(\d+)\/(\d+)】(.+)/);
+                if (mm) { cur = '第 ' + mm[1] + '/' + mm[2] + ' 个：' + mm[3]; break; }
+            }
+            const secs = Math.floor((Date.now() - startedAt) / 1000);
+            const mmss = String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
+            if (j.status === 'running' || j.status === 'pending') {
+                progEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>后台检测中（任务 #' + jid + '）' +
+                    (cur ? ' · ' + esc(cur) : '') + ' · 已用时 ' + mmss;
+            }
+            if (j.status === 'done' || j.status === 'failed' || j.status === 'stopped') {
+                clearInterval(timer);
+                resolve();
+            }
+        }, 1500);
+    });
+    currentDetectJobId = 0;
+    if (stopBtn) stopBtn.style.display = 'none';
+
+    let finalJob;
+    try { finalJob = await api('/api/detect-jobs/' + jid); } catch (e) { finalJob = {}; }
+    setProgress(100);
+    const st = finalJob.status || 'done';
+    const okCls = st === 'done' ? 'success' : (st === 'stopped' ? 'warning' : 'danger');
+    progEl.innerHTML = '<div class="alert alert-' + okCls + ' mt-2 mb-0">' +
+        (st === 'done' ? '检测完成' : st === 'stopped' ? '任务已停止' : '任务结束（' + st + '）') +
+        '！共处理 ' + (finalJob.done || 0) + '/' + (finalJob.total || ids.length) +
+        ' 个应用，新发现 <b>' + (finalJob.vuln_count || 0) + '</b> 个漏洞。</div>';
+    appendLog('=== 批量检测结束，总新漏洞数：' + (finalJob.vuln_count || 0) + ' ===');
+    document.getElementById('radar').style.display = 'none';
+    selectedIds.clear();
+    await loadList();
+    setTimeout(() => { showVulns(firstId, firstName); }, 1200);
+}
+
+async function openDetectJobsModal() {
+    let jobs = [];
+    try { jobs = await api('/api/detect-jobs'); } catch (e) { jobs = []; }
+    const ST = {pending:'待运行', running:'进行中', done:'已完成', failed:'失败', stopped:'已停止', interrupted:'已中断'};
+    const CL = {pending:'secondary', running:'warning', done:'success', failed:'danger', stopped:'dark', interrupted:'secondary'};
+    let rows = '';
+    let runningCount = 0;
+    (jobs || []).forEach(j => {
+        const active = (j.status === 'running' || j.status === 'pending');
+        if (active) runningCount++;
+        rows += '<tr>' +
+            '<td>#' + j.id + '</td>' +
+            '<td>' + esc(j.name || '批量检测') + '</td>' +
+            '<td><span class="badge text-bg-' + (CL[j.status] || 'secondary') + '">' + (ST[j.status] || j.status) + '</span></td>' +
+            '<td>' + (j.done || 0) + '/' + (j.total || 0) + '</td>' +
+            '<td>' + (j.vuln_count || 0) + '</td>' +
+            '<td><small>' + esc(j.created_at || '') + '</small></td>' +
+            '<td style="white-space:nowrap;">' +
+                '<button class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="viewDetectJob(' + j.id + ')">日志</button> ' +
+                (active
+                    ? '<button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="stopDetectJob(' + j.id + ')">停止</button>'
+                    : '<button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="clearDetectJob(' + j.id + ')">清除</button>') +
+            '</td>' +
+        '</tr>';
+    });
+    if (!rows) rows = '<tr><td colspan="7" class="text-center text-muted">暂无检测任务</td></tr>';
+    const bannerCls = runningCount ? 'text-warning' : 'text-muted';
+    const bannerTxt = runningCount ? ('⚠ 当前有 ' + runningCount + ' 个任务在运行') : '检测任务在服务端后台执行，关闭页面不会中断。';
+    const html = `
+        <div class="mb-2 d-flex justify-content-between align-items-center">
+            <span class="small ${bannerCls}">${bannerTxt}</span>
+            <button class="btn btn-sm btn-outline-secondary" onclick="openDetectJobsModal()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+        </div>
+        <table class="table table-sm" style="font-size:12px;">
+            <thead><tr><th style="width:52px;">ID</th><th>任务</th><th style="width:80px;">状态</th><th style="width:70px;">进度</th><th style="width:60px;">漏洞</th><th style="width:150px;">创建时间</th><th style="width:100px;">操作</th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table>
+        <div class="small text-muted mt-2 mb-1"><i class="bi bi-terminal"></i> 任务日志</div>
+        <pre id="detect-job-log" style="background:#1e1e1e;color:#4ec9b0;font-family:Consolas,monospace;font-size:12px;padding:10px;border-radius:4px;max-height:220px;overflow-y:auto;white-space:pre-wrap;margin-bottom:0;">选择任务查看日志</pre>`;
+    openModal('检测任务', html, 760);
+    if (jobs && jobs.length) viewDetectJob(jobs[0].id);
+}
+
+async function viewDetectJob(jid) {
+    try {
+        const j = await api('/api/detect-jobs/' + jid);
+        const pre = document.getElementById('detect-job-log');
+        if (!pre) return;
+        pre.textContent = '任务 #' + j.id + '［' + j.status + '］' + (j.error ? '\n错误：' + j.error : '') + '\n' + (j.log || '(暂无日志)');
+        pre.scrollTop = pre.scrollHeight;
+    } catch (e) { toast('读取日志失败：' + e.message, 'danger'); }
+}
+
+async function clearDetectJob(jid) {
+    if (!confirm('清除任务 #' + jid + ' 的记录？只删除任务日志，已产生的漏洞不受影响。')) return;
+    try {
+        await api('/api/detect-jobs/' + jid, { method: 'DELETE' });
+        toast('已清除', 'success');
+        openDetectJobsModal();
+    } catch (e) { toast('清除失败：' + e.message, 'danger'); }
+}
+
+async function stopDetectJob(jid) {
+    try {
+        await api('/api/detect-jobs/' + jid + '/stop', { method: 'POST' });
+        toast('已发送停止请求', 'warning');
+        openDetectJobsModal();
+    } catch (e) { toast('停止失败：' + e.message, 'danger'); }
+}
+
+// 渲染漏洞表格
+function renderVulnTable(kw) {
+    kw = (kw || '').trim().toLowerCase();
+    const list = kw ? allVulns.filter(v =>
+        (v.title || '').toLowerCase().includes(kw) ||
+        (v.description || '').toLowerCase().includes(kw) ||
+        (v.app_name || '').toLowerCase().includes(kw) ||
+        (v.source_type || '').toLowerCase().includes(kw)
+    ) : allVulns;
+    const typeMap = {network:'网络漏洞', api:'API安全', content:'内容安全', cyberstrike:'CyberStrike'};
+    let html = '<div style="overflow-x:auto;"><table class="table table-sm table-bordered" style="table-layout:fixed;width:100%;">' +
+        '<thead class="table-light"><tr>' +
+        '<th style="width:110px;">漏洞编号</th><th style="width:60px;" class="text-center">等级</th><th style="width:120px;">应用名称</th><th>漏洞描述</th><th style="width:80px;">类型</th>' +
+        '<th style="width:90px;" class="text-center">确认状态</th><th style="width:200px;">漏洞报告</th><th style="width:200px;">处置建议</th><th style="width:90px;">操作</th>' +
+        '</tr></thead><tbody>';
+    if (!list.length) {
+        html += '<tr><td colspan="9" class="text-center text-muted">暂无漏洞</td></tr>';
+    } else {
+        list.forEach(v => {
+            let confirmCell;
+            const SM = {confirmed:['text-bg-success','已确认'], negated:['text-bg-secondary','误报'],
+                fixing:['text-bg-warning','整改中'], retested:['text-bg-info','已复测'],
+                closed:['text-bg-dark','已关闭'], risk_accepted:['text-bg-primary','接受风险']};
+            if (SM[v.confirm_status]) confirmCell = '<span class="badge ' + SM[v.confirm_status][0] + '">' + SM[v.confirm_status][1] + '</span>';
+            else confirmCell = '<span class="badge text-bg-light text-muted">待确认</span>';
+            let reportCell = '-';
+            if (v.report_path) {
+                const fname = v.report_path.split('/').pop();
+                reportCell = '<a href="/' + esc(v.report_path) + '" target="_blank" title="' + esc(fname) + '" style="display:block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><i class="bi bi-paperclip"></i> ' + esc(fname) + '</a>';
+            }
+            html += '<tr>' +
+                '<td>VULN-' + String(v.id).padStart(5, '0') + '</td>' +
+                '<td class="text-center">' + riskBadge(v.severity === '高' ? 'high' : v.severity === '中' ? 'medium' : 'low') + '</td>' +
+                '<td><small>' + esc(v.app_name || '-') + '</small></td>' +
+                '<td><small>' + esc(v.title || '') + '<br><span class="text-muted">' + esc(v.description || '') + '</span></small></td>' +
+                '<td><small>' + esc(typeMap[v.source_type] || v.source_type) + '</small></td>' +
+                '<td class="text-center">' + confirmCell + '</td>' +
+                '<td><small>' + reportCell + '</small></td>' +
+                '<td><small>' + esc(v.advice || '-') + '</small></td>' +
+                '<td>' +
+                    '<button class="btn btn-sm btn-outline-primary" style="display:block;width:100%;margin-bottom:4px;padding:2px 6px;font-size:12px;" onclick="confirmVuln(' + v.id + ')">去确认</button>' +
+                    '<button class="btn btn-sm btn-outline-warning" style="display:block;width:100%;padding:2px 6px;font-size:12px;" onclick="uploadReport(' + v.id + ')">传报告</button>' +
+                '</td>' +
+            '</tr>';
+        });
+    }
+    html += '</tbody></table></div>';
+    return html;
+}
+
+async function loadVulnModal() {
+    const r = await api('/api/apps/' + currentVulnAppId + '/vulns');
+    allVulns = r.list || [];
+    const html =
+        '<div style="display:flex;width:100%;justify-content:space-between;align-items:center;flex-wrap:nowrap;margin-bottom:10px;">' +
+            '<div id="vuln-stats" style="flex-shrink:0;">' +
+                '<span class="badge text-bg-danger me-1">总计 ' + r.total + ' 个</span>' +
+                '<span class="badge text-bg-primary me-1">网络 ' + (r.by_type.network || 0) + '</span>' +
+                '<span class="badge text-bg-warning me-1">API安全 ' + (r.by_type.api || 0) + '</span>' +
+                '<span class="badge text-bg-info">内容安全 ' + (r.by_type.content || 0) + '</span>' +
+            '</div>' +
+            '<div style="flex-shrink:0;display:flex;gap:6px;align-items:center;">' +
+                '<input type="text" id="vuln-search" class="form-control form-control-sm" placeholder="关键词搜索漏洞" style="width:240px;" onkeydown="if(event.key===\'Enter\'){doVulnSearch();}">' +
+                '<button class="btn btn-sm btn-primary" onclick="doVulnSearch()"><i class="bi bi-search"></i> 搜索</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" onclick="doVulnSearch(true)"><i class="bi bi-arrow-counterclockwise"></i> 全部</button>' +
+            '</div>' +
+        '</div><hr>' +
+        '<div id="vuln-table-wrap">' + renderVulnTable('') + '</div>';
+    openModal('漏洞清单 - ' + currentAppName, html);
+}
+
+function updateVulnStats(list) {
+    const el = document.getElementById('vuln-stats');
+    if (!el) return;
+    let n=0,a=0,c=0,s=0;
+    list.forEach(v => {
+        if (v.source_type === 'network') n++;
+        else if (v.source_type === 'api') a++;
+        else if (v.source_type === 'content') c++;
+        else if (v.source_type === 'cyberstrike') s++;
+    });
+    el.innerHTML =
+        '<span class="badge text-bg-danger me-1">总计 ' + list.length + ' 个</span>' +
+        '<span class="badge text-bg-primary me-1">网络 ' + n + '</span>' +
+        '<span class="badge text-bg-warning me-1">API安全 ' + a + '</span>' +
+        '<span class="badge text-bg-info me-1">内容安全 ' + c + '</span>' +
+        (s > 0 ? '<span class="badge text-bg-dark">CyberStrike ' + s + '</span>' : '');
+}
+
+async function showVulns(id, name) {
+    currentVulnAppId = id;
+    currentAppName = name;
+    openModal('漏洞清单 - ' + name, '<div class="text-center text-muted py-4">加载中...</div>');
+    try {
+        await loadVulnModal();
+    } catch(e) {
+        openModal('漏洞清单', '<div class="text-danger">加载失败：' + e.message + '</div>');
+    }
+}
+
+function doVulnSearch(reset) {
+    const kw = reset ? '' : (document.getElementById('vuln-search') ? document.getElementById('vuln-search').value : '');
+    if (reset && document.getElementById('vuln-search')) document.getElementById('vuln-search').value = '';
+    document.getElementById('vuln-table-wrap').innerHTML = renderVulnTable(kw);
+    const k = (kw || '').trim().toLowerCase();
+    const list = k ? allVulns.filter(v =>
+        (v.title || '').toLowerCase().includes(k) ||
+        (v.description || '').toLowerCase().includes(k) ||
+        (v.app_name || '').toLowerCase().includes(k) ||
+        (v.source_type || '').toLowerCase().includes(k)
+    ) : allVulns;
+    updateVulnStats(list);
+}
+
+function confirmVuln(vid) {
+    const v = allVulns.find(x => x.id === vid) || {};
+    const typeMap = {network:'网络漏洞', api:'API安全', content:'内容安全', cyberstrike:'CyberStrike'};
+    const detail = `
+        <div style="background:#f8f9fa;border-radius:6px;padding:12px;margin-bottom:16px;text-align:left;">
+            <div style="margin-bottom:6px;"><b>应用名称：</b>${esc(v.app_name || '-')}</div>
+            <div style="margin-bottom:6px;"><b>漏洞类型：</b>${typeMap[v.source_type] || v.source_type || '-'}
+                &nbsp;&nbsp;<b>等级：</b>${riskBadge(v.severity === '高' ? 'high' : v.severity === '中' ? 'medium' : 'low')}
+            </div>
+            <div style="margin-bottom:6px;"><b>漏洞标题：</b>${esc(v.title || '-')}</div>
+            <div><b>漏洞描述：</b><div style="margin-top:4px;padding:8px;background:#fff;border-radius:4px;border:1px solid #e9ecef;">${esc(v.description || '-')}</div></div>
+        </div>`;
+    const status = v.confirm_status || 'pending';
+    const opts = [
+        ['pending','待确认'], ['confirmed','已确认'], ['negated','误报（不存在）'],
+        ['fixing','整改中'], ['retested','已复测'], ['closed','已关闭'], ['risk_accepted','接受风险'],
+    ].map(([k, lbl]) => `<option value="${k}" ${status === k ? 'selected' : ''}>${lbl}</option>`).join('');
+    const html = `
+        <div class="py-2">
+            <p class="mb-2">漏洞 <b>VULN-${String(vid).padStart(5,'0')}</b> 处置：当前状态 ${v.confirm_status || 'pending'}</p>
+            ${detail}
+            <div class="row g-3">
+                <div class="col-md-6"><label class="form-label">处置状态</label>
+                    <select id="ap-lc-status" class="form-select">${opts}</select>
+                </div>
+                <div class="col-md-6"><label class="form-label">责任人</label>
+                    <input id="ap-lc-assignee" class="form-control" value="${esc(v.assignee || '')}" placeholder="整改责任人">
+                </div>
+                <div class="col-md-6"><label class="form-label">整改期限</label>
+                    <input id="ap-lc-due" type="date" class="form-control" value="${esc(v.due_date || '')}">
+                </div>
+                <div class="col-md-6"><label class="form-label">复测/备注</label>
+                    <input id="ap-lc-retest" class="form-control" value="${esc(v.retest_note || '')}" placeholder="复测结论或备注">
+                </div>
+                <div class="col-12"><label class="form-label">处置说明</label>
+                    <textarea id="ap-lc-note" rows="2" class="form-control">${esc(v.confirm_note || '')}</textarea>
+                </div>
+            </div>
+            <div class="text-end mt-3">
+                <button class="btn btn-secondary me-2" onclick="backToVulnList()">返回</button>
+                <button class="btn btn-primary" onclick="submitConfirm(${vid})"><i class="bi bi-check-lg"></i> 保存</button>
+            </div>
+        </div>`;
+    openModal('漏洞处置', html, 640);
+}
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+async function backToVulnList() {
+    await loadVulnModal();
+}
+
+async function submitConfirm(vid) {
+    const body = {
+        status: document.getElementById('ap-lc-status').value,
+        assignee: document.getElementById('ap-lc-assignee').value.trim(),
+        due_date: document.getElementById('ap-lc-due').value,
+        retest_note: document.getElementById('ap-lc-retest').value.trim(),
+        confirm_note: document.getElementById('ap-lc-note').value.trim(),
+    };
+    try {
+        await api('/api/vulns/' + vid + '/confirm', { method: 'POST', body });
+        toast('处置已保存', 'success');
+        await loadVulnModal();
+    } catch (e) {
+        toast('保存失败：' + e.message, 'danger');
+    }
+}
+
+function uploadReport(vid) {
+    const input = document.getElementById('report-file-input');
+    input.onchange = async function() {
+        if (!input.files.length) return;
+        const fd = new FormData();
+        fd.append('file', input.files[0]);
+        try {
+            const resp = await fetch('/api/vulns/' + vid + '/report', {
+                method: 'POST',
+                body: fd,
+                credentials: 'same-origin'
+            });
+            const data = await resp.json();
+            if (data.code === 0) {
+                await loadVulnModal();
+                await loadList();
+            } else {
+                alert('上传失败：' + (data.msg || '未知错误'));
+            }
+        } catch(e) {
+            alert('上传失败：' + e.message);
+        }
+        input.value = '';
+    };
+    input.click();
+}
+
+function ovBars(obj, total) {
+    const arr = Object.keys(obj || {}).map(function (k) { return [k, obj[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 8);
+    if (!arr.length) return '<div class="text-muted small">暂无数据</div>';
+    return arr.map(function (it) {
+        const pct = total ? Math.round(it[1] * 100 / total) : 0;
+        return '<div style="margin-bottom:6px;"><div class="d-flex justify-content-between small"><span>' + esc(it[0]) + '</span><span>' + it[1] + '</span></div><div style="height:6px;background:#e9ecef;border-radius:3px;"><div style="width:' + pct + '%;height:6px;background:#0d6efd;border-radius:3px;"></div></div></div>';
+    }).join('');
+}
+
+async function loadOverview() {
+    try {
+        const list = (await api('/api/apps')) || [];
+        let website = 0, appc = 0, mini = 0, other = 0, scanned = 0, vulnAssets = 0;
+        const units = {};
+        const prov = {};
+        const orgVuln = {};
+        list.forEach(function (a) {
+            const t = a.app_type || '';
+            if (t.indexOf('小程序') >= 0) mini++;
+            else if (t.toUpperCase().indexOf('APP') >= 0) appc++;
+            else if (t.indexOf('网站') >= 0) website++;
+            else other++;
+            if (a.org) { units[a.org] = 1; orgVuln[a.org] = (orgVuln[a.org] || 0) + (a.vuln_count || 0); }
+            if (a.last_detected_at) scanned++;
+            if ((a.vuln_count || 0) > 0) vulnAssets++;
+            if (a.province) prov[a.province] = (prov[a.province] || 0) + 1;
+        });
+        const tiles = [
+            ['资产总数', list.length, '#0d6efd'], ['网站', website, '#198754'], ['APP', appc, '#6f42c1'],
+            ['小程序', mini, '#fd7e14'], ['未分类/其它', other, '#6c757d'], ['涉及单位', Object.keys(units).length, '#20c997'],
+            ['已检测', scanned, '#0dcaf0'], ['有漏洞资产', vulnAssets, '#dc3545']
+        ];
+        document.getElementById('ov-tiles').innerHTML = tiles.map(function (t) {
+            return '<div style="border:1px solid #e9ecef;border-radius:8px;padding:10px 12px;background:#fff;"><div class="text-muted" style="font-size:12px;">' + t[0] + '</div><div style="font-size:24px;font-weight:700;color:' + t[2] + ';">' + t[1] + '</div></div>';
+        }).join('');
+        document.getElementById('ov-type').innerHTML = ovBars({ '网站': website, 'APP': appc, '小程序': mini, '其它': other }, list.length);
+        document.getElementById('ov-prov').innerHTML = ovBars(prov, list.length);
+        const topOrgs = {};
+        Object.keys(orgVuln).forEach(function (k) { if (orgVuln[k] > 0) topOrgs[k] = orgVuln[k]; });
+        const maxV = Math.max.apply(null, [1].concat(Object.keys(topOrgs).map(function (k) { return topOrgs[k]; })));
+        document.getElementById('ov-orgs').innerHTML = ovBars(topOrgs, maxV);
+        document.getElementById('ov-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
+    } catch (e) { }
+}
+
+
+async function loadCoverage() {
+    try {
+        const d = await api('/api/coverage');
+        document.getElementById('cov-summary').innerHTML =
+            d.total_orgs + ' 个单位 · ' + d.total_apps + ' 个应用 · 已检测 ' + d.total_scanned +
+            ' · 从未检测 ' + d.total_never +
+            ' · <span class="text-danger">无链接 ' + (d.no_url || 0) + '</span>' +
+            ' · 未备案 ' + (d.unfiled || 0);
+        const rows = (d.orgs || []).map(function (o) {
+            return '<tr><td>' + esc(o.org) + '</td><td>' + o.apps + '</td><td>' + o.online + '</td><td>' + o.scanned + '</td>' +
+                '<td>' + (o.never_scanned ? '<span class="text-danger">' + o.never_scanned + '</span>' : '0') + '</td>' +
+                '<td>' + (o.high_vulns ? '<span class="text-danger">' + o.high_vulns + '</span>' : '0') + '</td>' +
+                '<td><small>' + esc(o.last_detected || '从未') + '</small></td></tr>';
+        }).join('');
+        document.getElementById('cov-rows').innerHTML = rows || '<tr><td colspan="7" class="text-center text-muted">暂无应用</td></tr>';
+    } catch (e) {
+        document.getElementById('cov-rows').innerHTML = '<tr><td colspan="7" class="text-center text-danger">加载失败</td></tr>';
+    }
+}
+
+function switchAppTab(name) {
+    ['overview', 'ledger'].forEach(function (t) {
+        const pane = document.getElementById('pane-' + t);
+        if (pane) pane.style.display = (t === name) ? 'block' : 'none';
+    });
+    document.querySelectorAll('.asset-tab-btn').forEach(function (b) {
+        const on = b.getAttribute('data-tab') === name;
+        b.className = 'btn btn-sm asset-tab-btn ' + (on ? 'btn-primary' : 'btn-outline-primary');
+    });
+    if (name === 'overview') { loadOverview(); loadCoverage(); }
+}
+
+loadList();
+loadOverview();
+loadCoverage();
+</script>
+{% endblock %}

@@ -1,0 +1,492 @@
+{% extends "layout.html" %}
+{% block title %}仪表盘 - AI安全检测平台{% endblock %}
+{% block page_title %}<i class="bi bi-speedometer2 me-2"></i>仪表盘{% endblock %}
+{% block content %}
+<style>
+.today-kpi{flex:1;min-width:104px;background:#f8f9fb;border:1px solid #e9ecef;border-radius:6px;padding:6px 10px;text-align:center;}
+.today-kpi .kpi-num{font-size:22px;font-weight:bold;line-height:1.1;}
+.today-kpi .kpi-label{font-size:11px;color:#6c757d;margin-top:2px;}
+.prod-bar-row{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:12px;}
+.prod-bar-name{width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:#495057;}
+.prod-bar-track{flex:1;background:#eef1f5;border-radius:4px;height:14px;overflow:hidden;}
+.prod-bar-fill{height:100%;background:#0d6efd;border-radius:4px;transition:width .4s;}
+.prod-bar-val{width:26px;color:#495057;}
+.job-chip{display:inline-block;background:#eef4ff;border:1px solid #cfe0ff;border-radius:5px;padding:2px 8px;margin:0 5px 5px 0;font-size:11px;}
+.bt-asset-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px dashed #eee;font-size:12px;}
+.bt-asset-row:last-child{border-bottom:0;}
+.bt-asset-row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.bt-job-row{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #eee;font-size:12px;}
+.bt-job-row:last-child{border-bottom:0;}
+.bt-vuln-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px dashed #eee;font-size:12px;}
+.bt-vuln-row:last-child{border-bottom:0;}
+.bt-vuln-row .vt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#212529;}
+.bt-vuln-row .va{width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6c757d;}
+</style>
+<div style="display:flex;gap:16px;margin-bottom:20px;">
+    <div class="stat-card" style="width:280px;flex-shrink:0;">
+        <div class="icon" style="background:#1e3a8a;"><i class="bi bi-diagram-3"></i></div>
+        <div><div class="num" id="stat-apps" style="color:#1e3a8a;font-weight:bold;font-size:32px;">-</div><div class="label">应用资产总数</div></div>
+    </div>
+    <div class="card-box" style="flex:1;margin-bottom:0;">
+        <h5 class="mb-3" style="font-weight:bold;font-size:18px;"><i class="bi bi-bar-chart me-2"></i>漏洞核心指标</h5>
+        <div id="metric-bar" style="display:flex;align-items:flex-end;gap:40px;height:140px;padding:0 20px;"></div>
+    </div>
+</div>
+
+<!-- 今日测绘与扫描（紧凑版） -->
+<div class="card-box" style="margin-bottom:16px;padding:12px 16px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;font-size:15px;margin:0;"><i class="bi bi-calendar-check me-2"></i>今日测绘与扫描 <span id="today-date" class="text-muted" style="font-size:12px;font-weight:normal;"></span></h6>
+        <a href="/ai-assets" class="btn btn-sm btn-outline-primary" style="padding:2px 8px;font-size:12px;"><i class="bi bi-plus-circle"></i> 发起批量测绘</a>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <div class="today-kpi"><div class="kpi-num" id="td-assets" style="color:#0d6efd;">0</div><div class="kpi-label">发现资产</div></div>
+        <div class="today-kpi"><div class="kpi-num" id="td-confirmed" style="color:#198754;">0</div><div class="kpi-label">收纳资产</div></div>
+        <div class="today-kpi"><div class="kpi-num" id="td-apps" style="color:#6f42c1;">0</div><div class="kpi-label">入库应用</div></div>
+        <div class="today-kpi"><div class="kpi-num" id="td-vulns" style="color:#dc3545;">0</div><div class="kpi-label">新增漏洞</div></div>
+        <div class="today-kpi"><div class="kpi-num" id="td-jobs" style="color:#fd7e14;">0</div><div class="kpi-label">测绘任务</div></div>
+    </div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="flex:1;min-width:260px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">漏洞等级</div>
+            <div id="today-sev-pie" style="display:flex;align-items:center;gap:12px;"></div>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">漏洞来源</div>
+            <div id="today-src-pie" style="display:flex;align-items:center;gap:12px;"></div>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">识别产品 Top</div>
+            <div id="today-product-bars"></div>
+        </div>
+    </div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed #eee;">
+        <div style="flex:1;min-width:280px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">今日漏洞类型 Top</div>
+            <div id="today-topic-bars"></div>
+        </div>
+        <div style="flex:1.4;min-width:320px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">今日具体漏洞（最近 8 条）</div>
+            <div id="today-vuln-list" style="max-height:160px;overflow-y:auto;"><span class="text-muted small">暂无</span></div>
+        </div>
+    </div>
+    <div style="margin-top:8px;">
+        <div id="today-jobs"><span class="text-muted small">今日暂无任务</span></div>
+    </div>
+</div>
+
+<!-- 批量任务产物 -->
+<div class="card-box" style="margin-bottom:16px;padding:12px 16px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;font-size:15px;margin:0;"><i class="bi bi-collection me-2"></i>批量任务产物</h6>
+        <span class="text-muted" style="font-size:12px;">
+            批量资产 <b id="bt-assets">0</b> · 已扫描应用 <b id="bt-scanned">0</b> · 批量漏洞 <b id="bt-vulns">0</b>
+            · 基线：未修复 <b id="bt-open" style="color:#fd7e14;">0</b>
+            已修复 <b id="bt-fixed" style="color:#198754;">0</b>
+            重现 <b id="bt-reopened" style="color:#dc3545;">0</b>
+            · 无链接 <b id="bt-nourl" style="color:#6c757d;">0</b>
+            未备案 <b id="bt-unfiled" style="color:#6c757d;">0</b>
+        </span>
+    </div>
+    <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="flex:1.1;min-width:280px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:6px;">最近批量新增资产</div>
+            <div id="bt-asset-list" style="max-height:190px;overflow-y:auto;"><span class="text-muted small">暂无</span></div>
+        </div>
+        <div style="flex:1;min-width:240px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:6px;">最近批量扫描任务</div>
+            <div id="bt-job-list" style="max-height:190px;overflow-y:auto;"><span class="text-muted small">暂无</span></div>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:6px;">批量扫描漏洞类型</div>
+            <div id="bt-src-pie" style="display:flex;align-items:center;gap:12px;"></div>
+        </div>
+    </div>
+    <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #eee;">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="text-muted" style="font-size:12px;">最近批量扫描漏洞明细（具体漏洞）</span>
+            <a href="/reports" class="text-decoration-none" style="font-size:12px;">查看全部 →</a>
+        </div>
+        <div id="bt-vuln-list" style="max-height:230px;overflow-y:auto;"><span class="text-muted small">暂无批量漏洞</span></div>
+    </div>
+</div>
+
+<div style="display:flex;gap:16px;margin-bottom:20px;">
+    <div class="card-box" style="flex:1;margin-bottom:0;">
+        <h5 class="mb-3" style="font-weight:bold;font-size:18px;"><i class="bi bi-pie-chart me-2"></i>漏洞类型分布</h5>
+        <div id="type-pie" style="display:flex;align-items:center;gap:20px;"></div>
+    </div>
+    <div class="card-box" style="flex:1;margin-bottom:0;">
+        <h5 class="mb-3" style="font-weight:bold;font-size:18px;"><i class="bi bi-pie-chart me-2"></i>漏洞等级分布</h5>
+        <div id="sev-pie" style="display:flex;align-items:center;gap:20px;"></div>
+    </div>
+</div>
+
+<div style="display:flex;gap:16px;margin-bottom:20px;align-items:stretch;">
+    <div class="card-box" style="flex:1;min-width:0;margin-bottom:0;">
+        <h5 class="mb-3" style="font-weight:bold;font-size:18px;"><i class="bi bi-clock-history me-2"></i>最新发现漏洞（近5条）</h5>
+        <table class="table table-hover" id="recent-tasks" style="font-size:12px;table-layout:fixed;width:100%;">
+            <thead><tr>
+                <th style="width:86px;">漏洞编号</th>
+                <th>应用名称</th>
+                <th style="width:56px;">类型</th>
+                <th style="width:52px;">等级</th>
+                <th style="width:70px;">确认状态</th>
+                <th style="width:88px;">发现时间</th>
+            </tr></thead>
+            <tbody style="line-height:2.4;font-size:12px;">
+            <tr style="height:40px;"><td colspan="6" class="text-center text-muted">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="card-box" style="flex:1;min-width:0;margin-bottom:0;">
+        <h5 class="mb-3" style="font-weight:bold;font-size:18px;"><i class="bi bi-box-seam me-2"></i>最新发现应用（近5条）</h5>
+        <table class="table table-hover" id="recent-assets" style="font-size:12px;table-layout:fixed;width:100%;">
+            <thead><tr>
+                <th>应用名称</th>
+                <th style="width:165px;">URL</th>
+                <th style="width:78px;">类型</th>
+                <th style="width:88px;">更新时间</th>
+            </tr></thead>
+            <tbody style="line-height:2.4;font-size:12px;">
+            <tr style="height:40px;"><td colspan="4" class="text-center text-muted">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+#recent-tasks .badge, #recent-assets .badge {
+    display: inline-block; padding: 1px 5px; border-radius: 3px;
+    line-height: 1.4; white-space: nowrap;
+}
+.pie {
+    width:140px; height:140px; border-radius:50%; flex-shrink:0;
+    box-shadow: 0 2px 8px rgba(0,0,0,.1);
+    border:1px solid #ddd;
+}
+.pie-sm { width:104px; height:104px; box-shadow:none; }
+.pie-legend.sm { font-size:12px; }
+.pie-legend.sm .row-item { margin-bottom:4px; }
+.pie-legend.sm .dot { width:10px; height:10px; margin-right:6px; }
+.pie-legend { font-size:13px; }
+.pie-legend .row-item { display:flex; align-items:center; margin-bottom:6px; }
+.pie-legend .dot { width:12px; height:12px; border-radius:2px; margin-right:8px; }
+.metric-col { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; flex:1; }
+.metric-bar-fill { width:100%; max-width:80px; border-radius:6px 6px 0 0; transition:height .6s; }
+.metric-label { margin-top:6px; font-size:12px; color:#666; }
+</style>
+{% endblock %}
+{% block scripts %}
+<script>
+function esc(s) {
+    return (s == null ? '' : String(s)).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+}
+
+// 短时间：2026-11-01 21:37:22 -> 11-01 21:37（列宽有限，完整值放 title）
+function shortTime(s) {
+    const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    return m ? m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] : (s || '-');
+}
+
+// 画柱状图（3个指标）
+function renderMetricBar(total, high, confirmed) {
+    const max = Math.max(total, 1);
+    const items = [
+        { label: '漏洞总数', value: total, color: '#6f42c1' },
+        { label: '高危漏洞', value: high, color: '#dc3545' },
+        { label: '已确认漏洞', value: confirmed, color: '#198754' },
+    ];
+    const box = document.getElementById('metric-bar');
+    box.innerHTML = items.map(it => {
+        const h = Math.max(8, it.value / max * 90);
+        return '<div class="metric-col">' +
+            '<div style="color:#000;font-weight:bold;font-size:14px;margin-bottom:4px;">' + it.value + '</div>' +
+            '<div class="metric-bar-fill" style="height:' + h + 'px;background:' + it.color + ';"></div>' +
+            '<div class="metric-label">' + it.label + '</div>' +
+        '</div>';
+    }).join('');
+}
+
+// 画饼图
+function renderPie(containerId, data, small) {
+    // data: [{label, value, color}]
+    const total = data.reduce((s, d) => s + d.value, 0);
+    const box = document.getElementById(containerId);
+    if (total === 0) {
+        box.innerHTML = '<div class="text-muted small">暂无数据</div>';
+        return;
+    }
+    let acc = 0;
+    const stops = data.filter(d => d.value > 0).map(d => {
+        const start = acc / total * 100;
+        acc += d.value;
+        const end = acc / total * 100;
+        return d.color + ' ' + start + '% ' + end + '%';
+    });
+    const pieStyle = 'background:conic-gradient(' + stops.join(',') + ');';
+    const legend = data.map(d => {
+        const pct = total > 0 ? (d.value / total * 100).toFixed(1) : 0;
+        return '<div class="row-item">' +
+            '<span class="dot" style="background:' + d.color + ';"></span>' +
+            '<span>' + d.label + '：<b>' + d.value + '</b> 个（' + pct + '%）</span>' +
+        '</div>';
+    }).join('');
+    const pc = small ? 'pie pie-sm' : 'pie';
+    const lc = small ? 'pie-legend sm' : 'pie-legend';
+    box.innerHTML = '<div class="' + pc + '" style="' + pieStyle + '"></div><div class="' + lc + '">' + legend + '</div>';
+}
+
+(async () => {
+    try {
+        const [apps, sum] = await Promise.all([
+            api('/api/apps'),
+            api('/api/vulns/summary')
+        ]);
+        document.getElementById('stat-apps').textContent = apps.length;
+        const totalVuln = sum.total || 0;
+        const high = sum.by_severity['高'] || 0;
+
+        const all = await api('/api/reports/list?page=1&size=5');
+        const confirmed = (all.stats && all.stats.confirmed) || 0;
+
+        renderMetricBar(totalVuln, high, confirmed);
+
+        const bt = sum.by_type || {};
+        renderPie('type-pie', [
+            { label: '网络漏洞', value: bt.network || 0, color: '#4da3ff' },
+            { label: 'API安全', value: bt.api || 0, color: '#fd7e14' },
+            { label: '内容安全', value: bt.content || 0, color: '#198754' },
+            { label: 'CyberStrike', value: bt.cyberstrike || 0, color: '#212529' },
+        ]);
+
+        const bs = sum.by_severity || {};
+        renderPie('sev-pie', [
+            { label: '高危', value: bs['高'] || 0, color: '#dc3545' },
+            { label: '中危', value: bs['中'] || 0, color: '#fd7e14' },
+            { label: '低危', value: bs['低'] || 0, color: '#ffc107' },
+        ]);
+
+        // 最新5条漏洞
+        const recent = all.list || [];
+        const tbody = document.querySelector('#recent-tasks tbody');
+        const typeMap = {network:'网络', api:'API安全', content:'内容', cyberstrike:'CyberStrike'};
+        if (!recent.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无漏洞</td></tr>';
+        } else {
+            tbody.innerHTML = recent.slice(0, 5).map(v => {
+                const SM = {confirmed:['text-bg-success','已确认'], negated:['text-bg-secondary','误报'],
+                    fixing:['text-bg-warning','整改中'], retested:['text-bg-info','已复测'],
+                    closed:['text-bg-dark','已关闭'], risk_accepted:['text-bg-primary','接受风险'],
+                    pending:['text-bg-light text-muted','待确认']};
+                const sm = SM[v.confirm_status] || SM.pending;
+                const cs = '<span class="badge ' + sm[0] + '">' + sm[1] + '</span>';
+                const fullTime = fmtTime(v.detected_at||v.created_at);
+                return '<tr style="height:40px;"><td style="padding:4px 6px;">VULN-' + String(v.id).padStart(5,'0') + '</td>' +
+                    '<td style="padding:4px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(v.app_name||'-') + '">' + esc(v.app_name||'-') + '</td>' +
+                    '<td style="padding:4px 6px;">' + (typeMap[v.source_type]||v.source_type) + '</td>' +
+                    '<td style="padding:4px 6px;">' + riskBadge(v.severity==='高'?'high':v.severity==='中'?'medium':'low') + '</td>' +
+                    '<td style="padding:4px 6px;">' + cs + '</td>' +
+                    '<td style="padding:4px 6px;" title="' + esc(fullTime) + '"><small>' + shortTime(fullTime) + '</small></td></tr>';
+            }).join('');
+        }
+
+        // 最新5条应用（来自应用资产清单 apps 表，按更新时间倒序）
+        const appResp = await api('/api/apps');
+        const assets = (appResp || []).slice().sort((x, y) =>
+            String(y.updated_at || y.created_at || '').localeCompare(String(x.updated_at || x.created_at || '')));
+        const atbody = document.querySelector('#recent-assets tbody');
+        if (!assets.length) {
+            atbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">暂无应用</td></tr>';
+        } else {
+            atbody.innerHTML = assets.slice(0, 5).map(a => {
+                const nm = esc(a.name || '-');
+                const url = a.url || '';
+                const fp = esc(a.record_type || '-');
+                const fullTime = fmtTime(a.updated_at || a.created_at);
+                return '<tr style="height:40px;">' +
+                    '<td style="padding:4px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + nm + '">' + nm + '</td>' +
+                    '<td style="padding:4px 6px;overflow:hidden;">' +
+                        '<a href="' + esc(url) + '" target="_blank" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(url) + '">' + esc(url) + '</a>' +
+                    '</td>' +
+                    '<td style="padding:4px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + fp + '</td>' +
+                    '<td style="padding:4px 6px;" title="' + esc(fullTime) + '"><small>' + shortTime(fullTime) + '</small></td></tr>';
+            }).join('');
+        }
+    } catch (e) {
+        document.getElementById('stat-apps').textContent = '0';
+    }
+})();
+
+// ===== 今日测绘与扫描可视化 =====
+function renderBars(containerId, items, color, emptyText) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    if (!items || !items.length) {
+        box.innerHTML = '<div class="text-muted small">' + (emptyText || '暂无数据') + '</div>';
+        return;
+    }
+    const max = Math.max.apply(null, items.map(i => i.count)) || 1;
+    box.innerHTML = items.map(it => {
+        const w = Math.max(6, it.count / max * 100);
+        return '<div class="prod-bar-row">' +
+            '<div class="prod-bar-name" title="' + esc(it.name) + '">' + esc(it.name) + '</div>' +
+            '<div class="prod-bar-track"><div class="prod-bar-fill" style="width:' + w + '%;' +
+                (color ? 'background:' + color + ';' : '') + '"></div></div>' +
+            '<div class="prod-bar-val">' + it.count + '</div>' +
+        '</div>';
+    }).join('');
+}
+
+function renderProductBars(items) {
+    renderBars('today-product-bars', items, '', '今日暂无资产发现');
+}
+
+(async () => {
+    try {
+        const d = await api('/api/dashboard/today');
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        document.getElementById('today-date').textContent = '（' + (d.date || '') + '）';
+        set('td-assets', d.assets_today || 0);
+        set('td-confirmed', d.assets_confirmed || 0);
+        set('td-apps', d.apps_today || 0);
+        set('td-vulns', d.vulns_today || 0);
+        set('td-jobs', (d.jobs_today || []).length);
+
+        const bs = d.by_severity || {};
+        renderPie('today-sev-pie', [
+            { label: '高危', value: bs['高'] || 0, color: '#dc3545' },
+            { label: '中危', value: bs['中'] || 0, color: '#fd7e14' },
+            { label: '低危', value: bs['低'] || 0, color: '#ffc107' },
+        ], true);
+        const src = d.by_source || {};
+        renderPie('today-src-pie', [
+            { label: 'CyberStrike', value: src.cyberstrike || 0, color: '#212529' },
+            { label: '网络', value: src.network || 0, color: '#4da3ff' },
+            { label: 'API安全', value: src.api || 0, color: '#fd7e14' },
+            { label: '内容安全', value: src.content || 0, color: '#198754' },
+        ], true);
+        renderProductBars(d.by_product || []);
+        renderBars('today-topic-bars', d.by_topic || [], '#dc3545', '今日暂无漏洞');
+        const tv = document.getElementById('today-vuln-list');
+        if (tv) {
+            if (!d.today_vulns || !d.today_vulns.length) {
+                tv.innerHTML = '<span class="text-muted small">今日暂无漏洞</span>';
+            } else {
+                const SEVB = {'高': 'text-bg-danger', '中': 'text-bg-warning', '低': 'text-bg-secondary'};
+                tv.innerHTML = d.today_vulns.map(v =>
+                    '<div class="bt-vuln-row">' +
+                        '<span class="badge ' + (SEVB[v.severity] || 'text-bg-light text-muted') + '">' + esc(v.severity || '-') + '</span>' +
+                        '<span class="vt" title="' + esc(v.title || '') + '">' + esc(v.title || '-') + '</span>' +
+                        '<span class="va" title="' + esc(v.app_name || '') + '">' + esc(v.app_name || '-') + '</span>' +
+                    '</div>').join('');
+            }
+        }
+
+        const jobs = d.jobs_today || [];
+        const jb = document.getElementById('today-jobs');
+        if (!jobs.length) {
+            jb.innerHTML = '<span class="text-muted small">暂无今日任务</span>';
+        } else {
+            const stMap = {pending: '待运行', running: '进行中', done: '已完成', failed: '失败', stopped: '已停止'};
+            const clsMap = {pending: 'secondary', running: 'warning', done: 'success', failed: 'danger', stopped: 'dark'};
+            jb.innerHTML = jobs.map(j =>
+                '<span class="job-chip"><i class="bi bi-diagram-3"></i> #' + j.id + ' ' + esc(j.name || '批量测绘') +
+                ' <span class="badge text-bg-' + (clsMap[j.status] || 'secondary') + '">' + (stMap[j.status] || j.status) + '</span>' +
+                ' · 资产 ' + (j.asset_count || 0) + ' · 入库 ' + (j.app_count || 0) + ' · 漏洞 ' + (j.vuln_count || 0) +
+                '</span>').join('');
+        }
+    } catch (e) {
+        const jb = document.getElementById('today-jobs');
+        if (jb) jb.innerHTML = '<span class="text-danger small">今日数据加载失败：' + (e.message || e) + '</span>';
+    }
+})();
+
+// ===== 批量任务产物 =====
+(async () => {
+    try {
+        const d = await api('/api/dashboard/batch');
+        try {
+            const st = await api('/api/vulns/states');
+            const setS = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            setS('bt-open', st.open || 0);
+            setS('bt-fixed', st.fixed || 0);
+            setS('bt-reopened', st.reopened || 0);
+        } catch (e) {}
+        try {
+            const cov = await api('/api/coverage');
+            const setC = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            setC('bt-nourl', cov.no_url || 0);
+            setC('bt-unfiled', cov.unfiled || 0);
+        } catch (e) {}
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('bt-assets', d.total_assets || 0);
+        set('bt-scanned', d.scanned_apps || 0);
+        set('bt-vulns', d.total_vulns || 0);
+
+        // 最近批量新增资产
+        const al = document.getElementById('bt-asset-list');
+        if (!d.assets || !d.assets.length) {
+            al.innerHTML = '<span class="text-muted small">暂无批量资产</span>';
+        } else {
+            al.innerHTML = d.assets.map(a => {
+                const s = Number(a.score) || 0;
+                const cls = s >= 85 ? 'text-bg-success' : s >= 65 ? 'text-bg-primary' : s >= 50 ? 'text-bg-warning' : 'text-bg-secondary';
+                return '<div class="bt-asset-row">' +
+                    '<span class="nm" title="' + esc(a.name || '') + '">' + esc(a.name || a.url || '-') + '</span>' +
+                    '<span class="badge text-bg-light text-muted">' + esc(a.ai_name || '-') + '</span>' +
+                    '<span class="badge ' + cls + '">' + s + '</span>' +
+                    '<span class="text-muted" style="font-size:11px;">#' + (a.job_id || '-') + '</span>' +
+                '</div>';
+            }).join('');
+        }
+
+        // 最近批量扫描任务
+        const jl = document.getElementById('bt-job-list');
+        const ST = {pending:'待运行', running:'进行中', done:'已完成', failed:'失败', stopped:'已停止'};
+        const CL = {pending:'secondary', running:'warning', done:'success', failed:'danger', stopped:'dark'};
+        if (!d.jobs || !d.jobs.length) {
+            jl.innerHTML = '<span class="text-muted small">暂无任务</span>';
+        } else {
+            jl.innerHTML = d.jobs.map(j => '<div class="bt-job-row">' +
+                '<span class="text-muted">#' + j.id + '</span>' +
+                '<span class="nm" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(j.name || '') + '">' + esc(j.name || '批量测绘') + '</span>' +
+                '<span class="badge text-bg-' + (CL[j.status] || 'secondary') + '">' + (ST[j.status] || j.status) + '</span>' +
+                '<span class="text-muted" style="font-size:11px;">扫描' + (j.scanned_count || 0) + '/漏洞' + (j.vuln_count || 0) + '</span>' +
+            '</div>').join('');
+        }
+
+        // 最近批量漏洞明细（具体漏洞）
+        const vl = document.getElementById('bt-vuln-list');
+        if (!d.recent_vulns || !d.recent_vulns.length) {
+            vl.innerHTML = '<span class="text-muted small">暂无批量漏洞</span>';
+        } else {
+            const SEV = {'高': 'text-bg-danger', '中': 'text-bg-warning', '低': 'text-bg-secondary'};
+            vl.innerHTML = d.recent_vulns.map(v => {
+                const sev = SEV[v.severity] || 'text-bg-light text-muted';
+                return '<div class="bt-vuln-row">' +
+                    '<span class="badge ' + sev + '">' + esc(v.severity || '-') + '</span>' +
+                    '<span class="vt" title="' + esc(v.title || '') + '">' + esc(v.title || '-') + '</span>' +
+                    '<span class="va" title="' + esc(v.app_name || '') + '">' + esc(v.app_name || v.app_org || '-') + '</span>' +
+                    '<span class="text-muted" style="font-size:11px;">#' + (v.job_id || '-') + '</span>' +
+                '</div>';
+            }).join('');
+        }
+
+        // 批量漏洞类型饼图
+        const src = d.by_source || {};
+        renderPie('bt-src-pie', [
+            { label: 'CyberStrike', value: src.cyberstrike || 0, color: '#212529' },
+            { label: '网络', value: src.network || 0, color: '#4da3ff' },
+            { label: 'API安全', value: src.api || 0, color: '#fd7e14' },
+            { label: '内容安全', value: src.content || 0, color: '#198754' },
+        ], true);
+    } catch (e) {
+        const al = document.getElementById('bt-asset-list');
+        if (al) al.innerHTML = '<span class="text-danger small">加载失败：' + (e.message || e) + '</span>';
+    }
+})();
+</script>
+{% endblock %}

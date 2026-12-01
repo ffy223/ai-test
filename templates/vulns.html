@@ -1,0 +1,140 @@
+{% extends "layout.html" %}
+{% block title %}AI漏洞知识库{% endblock %}
+{% block page_title %}<i class="bi bi-bug me-2"></i>AI漏洞知识库{% endblock %}
+{% block content %}
+<div class="card-box">
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
+        <input type="text" id="f-kw" class="form-control form-control-sm" placeholder="按名称/CVE搜索" style="width:240px;" onkeydown="if(event.key==='Enter')doSearch()">
+        <button class="btn btn-sm btn-primary" onclick="doSearch()"><i class="bi bi-search"></i> 搜索</button>
+        <button class="btn btn-sm btn-success" onclick="openAdd()"><i class="bi bi-plus-lg"></i> 新增漏洞</button>
+    </div>
+    <table class="table table-hover table-sm" id="tbl">
+        <thead><tr><th>ID</th><th>编号</th><th>漏洞名称</th><th>分类</th><th>CWE/CVE</th><th style="width:80px;">等级</th><th style="width:72px;">参考</th><th style="width:180px;">操作</th></tr></thead>
+        <tbody><tr><td colspan="8" class="text-center text-muted">加载中...</td></tr></tbody>
+    </table>
+    <div style="display:flex;gap:16px;align-items:center;margin-top:10px;flex-wrap:nowrap;">
+        <div class="text-muted small" id="pager-info" style="white-space:nowrap;flex-shrink:0;">共 0 条</div>
+        <div class="btn-group btn-group-sm" id="pager-btns" style="flex-shrink:0;"></div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentPage = 1;
+const PAGE_SIZE = 30;
+let curKw = '';
+
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+let knownCats = new Set();
+function updateCats(list) { (list || []).forEach(v => { if (v.category) knownCats.add(v.category); }); }
+function safeHref(u) { u = String(u == null ? '' : u).trim(); return /^(https?:|mailto:)/i.test(u) ? u.replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;') : '#'; }
+function formHTML(v) {
+    v = v || {};
+    const val = (k) => esc(v[k] !== undefined ? v[k] : '');
+    return `
+        <div style="padding:20px;">
+            <input type="hidden" id="v-id" value="${val('id')}">
+            <div class="row g-3">
+              <div class="col-md-4"><label class="form-label">漏洞编号</label><input id="v-vuln-id" class="form-control" placeholder="LLM01 / CVE-XXXX" value="${val('vuln_id')}"></div>
+              <div class="col-md-8"><label class="form-label">漏洞名称</label><input id="v-name" class="form-control" value="${val('name')}"></div>
+              <div class="col-md-6"><label class="form-label">分类</label>
+                <input id="v-category" class="form-control" list="v-cat-list" value="${val('category')}" placeholder="选择或输入分类">
+                <datalist id="v-cat-list">
+                    ${Array.from(new Set([...(knownCats||[]), ...(v.category?[v.category]:[]), 'OWASP LLM Top10','提示词注入','数据泄露','供应链攻击','越权访问','模型滥用','向量与嵌入','系统提示泄露','内容安全','API安全','权限控制','数据安全'])).map(c => `<option value="${esc(c)}">`).join('')}
+                </datalist>
+              </div>
+              <div class="col-md-3"><label class="form-label">CWE/CVE</label><input id="v-cwe" class="form-control" value="${val('cwe_cve')}"></div>
+              <div class="col-md-3"><label class="form-label">等级</label>
+                <select id="v-severity" class="form-select">
+                    <option value="高" ${v.severity==='高'?'selected':''}>高危</option>
+                    <option value="中" ${(v.severity||'中')==='中'?'selected':''}>中危</option>
+                    <option value="低" ${v.severity==='低'?'selected':''}>低危</option>
+                </select>
+              </div>
+              <div class="col-md-12"><label class="form-label">描述</label><textarea id="v-desc" rows="3" class="form-control">${val('description')}</textarea></div>
+              <div class="col-md-12"><label class="form-label">参考链接</label><input id="v-ref" class="form-control" value="${val('reference')}"></div>
+            </div>
+            <div class="text-end mt-4">
+                <button class="btn btn-secondary me-2" onclick="closeModal()">取消</button>
+                <button class="btn btn-primary" onclick="save()"><i class="bi bi-check"></i> 保存</button>
+            </div>
+        </div>`;
+}
+
+function openAdd() { openModal('新增漏洞', formHTML(null)); }
+function openEditById(idx) { openModal('修改漏洞', formHTML(window._pageVulns[idx])); }
+
+async function save() {
+    const id = document.getElementById('v-id').value;
+    const sevEl = document.getElementById('v-severity');
+    const body = {
+        vuln_id: document.getElementById('v-vuln-id').value,
+        name: document.getElementById('v-name').value,
+        category: document.getElementById('v-category').value,
+        cwe_cve: document.getElementById('v-cwe').value,
+        severity: sevEl.value,
+        description: document.getElementById('v-desc').value,
+        reference: document.getElementById('v-ref').value,
+    };
+    if (!body.name) { toast('请填写漏洞名称', 'warning'); return; }
+    if (id) await api('/api/ai-vulns/' + id, { method: 'PUT', body });
+    else await api('/api/ai-vulns', { method: 'POST', body });
+    toast('保存成功', 'success');
+    closeModal();
+    loadList();
+}
+
+async function loadList() {
+    const qs = new URLSearchParams();
+    if (curKw) qs.set('keyword', curKw);
+    qs.set('page', currentPage);
+    qs.set('size', PAGE_SIZE);
+    const r = await api('/api/ai-vulns?' + qs.toString());
+    const list = r.list || [];
+    const total = r.total || 0;
+    window._pageVulns = list;
+    updateCats(list);
+    const tbody = document.querySelector('#tbl tbody');
+    if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">暂无数据</td></tr>';
+    } else {
+        tbody.innerHTML = list.map((v, idx) => `
+            <tr>
+                <td>${v.id}</td>
+                <td><span class="badge text-bg-info">${esc(v.vuln_id)}</span></td>
+                <td>${esc(v.name)}</td>
+                <td><small>${esc(v.category)}</small></td>
+                <td><small>${esc(v.cwe_cve || '-')}</small></td>
+                <td>${riskBadge(v.severity)}</td>
+                <td><small>${v.reference ? `<a href="${safeHref(v.reference)}" target="_blank">链接</a>` : '-'}</small></td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" onclick="openEditById(${idx})"><i class="bi bi-pencil"></i> 修改</button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="del(${v.id})"><i class="bi bi-trash"></i> 删除</button>
+                </td>
+            </tr>`).join('');
+    }
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('pager-info').textContent = '共 ' + total + ' 条记录，第 ' + currentPage + ' / ' + totalPages + ' 页';
+    let btns = '';
+    const ps = Math.max(1, currentPage - 3), pe = Math.min(totalPages, currentPage + 3);
+    if (ps > 1) { btns += '<button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(1)">1</button><span class="mx-1 text-muted">...</span>'; }
+    for (let i = ps; i <= pe; i++) {
+        btns += '<button class="btn btn-sm ' + (i===currentPage?'btn-primary':'btn-outline-secondary') + '" onclick="gotoPage(' + i + ')">' + i + '</button>';
+    }
+    if (pe < totalPages) { btns += '<span class="mx-1 text-muted">...</span><button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(' + totalPages + ')">' + totalPages + '</button>'; }
+    document.getElementById('pager-btns').innerHTML = btns;
+}
+
+function gotoPage(p) { currentPage = p; loadList(); }
+function doSearch() { curKw = document.getElementById('f-kw').value; currentPage = 1; loadList(); }
+
+async function del(id) {
+    if (!confirm('确认删除该漏洞？')) return;
+    await api('/api/ai-vulns/' + id, { method: 'DELETE' });
+    toast('已删除', 'success');
+    loadList();
+}
+
+loadList();
+</script>
+{% endblock %}

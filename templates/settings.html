@@ -1,0 +1,386 @@
+{% extends "layout.html" %}
+{% block title %}系统设置{% endblock %}
+{% block page_title %}<i class="bi bi-gear me-2"></i>系统设置{% endblock %}
+{% block content %}
+<div class="row g-3">
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-cpu me-2"></i>大模型接口配置</h6>
+            <hr>
+            <form id="form" onsubmit="return false;">
+                <div class="mb-3">
+                    <label class="form-label">底层大模型提供商</label>
+                    <select id="llm_provider" class="form-select" onchange="onProviderChange()">
+                        <option value="deepseek">DeepSeek</option>
+                        <option value="doubao">豆包（火山方舟）</option>
+                        <option value="qwen">通义千问（阿里百炼）</option>
+                        <option value="yuanbao">腾讯元宝</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">API Base URL</label>
+                    <input id="llm_base_url" class="form-control" placeholder="https://api.deepseek.com/v1">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">API Key</label>
+                    <input id="llm_api_key" type="password" class="form-control" autocomplete="new-password" placeholder="sk-...（只填 Key，不要填 https:// 地址）">
+                    <div class="small text-muted mt-1">只填 API Key 本身（通常以 sk- 开头）；https:// 开头的是 Base URL，请填在上面的输入框。</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">模型名称</label>
+                    <input id="llm_model" class="form-control" placeholder="deepseek-chat">
+                </div>
+                <button class="btn btn-primary me-2" onclick="save()"><i class="bi bi-save"></i> 保存配置</button>
+                <button class="btn btn-outline-info" onclick="testConn()"><i class="bi bi-wifi"></i> 测试连接</button>
+                <span id="test-result" class="ms-3 small"></span>
+            </form>
+        </div>
+    </div>
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-shield-exclamation me-2"></i>CyberStrikeAI 漏洞扫描平台配置</h6>
+            <hr>
+            <form id="cs-form" onsubmit="return false;">
+                <div class="mb-3">
+                    <label class="form-label">服务地址</label>
+                    <input id="cs_base_url" class="form-control" placeholder="https://127.0.0.1:8080">
+                    <div class="small text-muted mt-1">对应 CyberStrikeAI config.yaml 中 server.host / server.port，默认 HTTPS 自签名证书，系统已自动忽略证书校验。</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">管理账号</label>
+                    <input id="cs_username" class="form-control" placeholder="admin">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">管理密码</label>
+                    <div class="form-check mb-1">
+                        <input class="form-check-input" type="checkbox" id="cs_pw_change" onchange="document.getElementById('cs_password').disabled = !this.checked; if (!this.checked) document.getElementById('cs_password').value='';">
+                        <label class="form-check-label small" for="cs_pw_change">修改密码（不勾选则保持已保存的密码）</label>
+                    </div>
+                    <input id="cs_password" type="password" class="form-control" autocomplete="new-password" placeholder="已配置，勾选“修改密码”后才可输入" disabled>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">单次扫描超时（秒）</label>
+                    <input id="cs_scan_timeout" type="number" min="60" max="1800" class="form-control" placeholder="900">
+                    <div class="small text-muted mt-1">真实站点通常需要 3~10 分钟；超时后 CyberStrike 会终止该次扫描。</div>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="cs_fast_mode" checked>
+                    <label class="form-check-label" for="cs_fast_mode">
+                        快速模式（限制扫描范围与工具调用轮次，适合批量；关闭后为深度扫描）
+                    </label>
+                </div>
+                <button class="btn btn-primary me-2" onclick="saveCs()"><i class="bi bi-save"></i> 保存配置</button>
+                <button class="btn btn-outline-info" onclick="testCs()"><i class="bi bi-wifi"></i> 测试连接</button>
+                <span id="cs-test-result" class="ms-3 small"></span>
+            </form>
+        </div>
+    </div>
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-hdd-stack me-2"></i>数据维护与备份</h6>
+            <hr>
+            <form id="maint-form" onsubmit="return false;">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label">任务保留天数</label>
+                        <input id="mt-days" type="number" min="1" max="3650" class="form-control" placeholder="90">
+                        <div class="form-text">超过该天数的已完成任务会被清理</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">每日维护时间</label>
+                        <input id="mt-time" type="time" class="form-control" value="03:30">
+                        <div class="form-text">每天该时刻自动清理并备份</div>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">备份保留份数</label>
+                        <input id="mt-keep" type="number" min="1" max="365" class="form-control" placeholder="14">
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="mt-backup" checked>
+                            <label class="form-check-label" for="mt-backup">启用每日自动备份</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <button class="btn btn-primary me-2" onclick="saveMaint()"><i class="bi bi-save"></i> 保存设置</button>
+                    <button class="btn btn-outline-warning me-2" onclick="doCleanup()"><i class="bi bi-trash"></i> 立即清理任务</button>
+                    <button class="btn btn-outline-info" onclick="doBackup()"><i class="bi bi-download"></i> 立即备份</button>
+                    <span id="maint-info" class="ms-3 small text-muted"></span>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-cloud me-2"></i>OSINT 数据源</h6>
+            <hr>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label">FOFA 状态</label>
+                    <div id="os-status" class="form-control-plaintext small">加载中...</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">每日查询上限</label>
+                    <input id="os-limit" type="number" min="0" max="1000" class="form-control" placeholder="20">
+                </div>
+                <div class="col-md-5">
+                    <button class="btn btn-primary" onclick="saveOsint()"><i class="bi bi-save"></i> 保存上限</button>
+                </div>
+            </div>
+            <div class="form-text mt-2">
+                FOFA Key 不存数据库：请在 <code>new-chat/.env.local</code> 添加 <code>FOFA_KEY=你的key</code>（可选 <code>FOFA_EMAIL=账号邮箱</code>），重启服务后生效。
+                子域枚举（certspotter / rapiddns / hackertarget / crt.sh）免费，无需 Key。
+            </div>
+        </div>
+    </div>
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-journal-check me-2"></i>操作日志</h6>
+            <hr>
+            <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+                <input id="audit-user" class="form-control form-control-sm" style="width:140px;" placeholder="用户">
+                <input id="audit-q" class="form-control form-control-sm" style="width:260px;" placeholder="接口或内容关键词" onkeydown="if(event.key==='Enter')loadAudit(1)">
+                <button class="btn btn-sm btn-primary" onclick="loadAudit(1)"><i class="bi bi-search"></i> 查询</button>
+                <span id="audit-total" class="small text-muted"></span>
+            </div>
+            <div style="max-height:320px;overflow:auto;">
+                <table class="table table-sm" style="font-size:12px;">
+                    <thead><tr><th style="width:150px;">时间</th><th style="width:80px;">用户</th><th style="width:70px;">操作</th><th>接口</th><th style="width:60px;">状态</th><th>详情</th></tr></thead>
+                    <tbody id="audit-rows"><tr><td colspan="6" class="text-center text-muted">暂无日志</td></tr></tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="small text-muted" id="audit-info"></div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-secondary" id="audit-prev" onclick="loadAudit(auditPage-1)">上一页</button>
+                    <button class="btn btn-sm btn-outline-secondary" id="audit-next" onclick="loadAudit(auditPage+1)">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12">
+        <div class="card-box">
+            <h6><i class="bi bi-shield-check me-2"></i>项目说明</h6>
+            <hr>
+            <div class="text-muted small">
+                本项目为个人开源项目，仅用于本人拥有或已获得明确授权的系统安全测试。
+                请勿将本工具用于未授权的目标扫描或攻击。
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const PRESETS = {
+    deepseek: { llm_base_url: 'https://api.deepseek.com/v1', llm_model: 'deepseek-chat' },
+    doubao:   { llm_base_url: 'https://ark.cn-beijing.volces.com/api/v3', llm_model: 'ep-xxxx' },
+    qwen:     { llm_base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', llm_model: 'qwen-plus' },
+    yuanbao:  { llm_base_url: 'https://api.hunyuan.cloud.tencent.com/v1', llm_model: 'hunyuan-turbo' },
+};
+
+function onProviderChange() {
+    const p = document.getElementById('llm_provider').value;
+    const cfg = PRESETS[p];
+    if (cfg) {
+        document.getElementById('llm_base_url').value = cfg.llm_base_url;
+        document.getElementById('llm_model').value = cfg.llm_model;
+    }
+}
+
+async function load() {
+    const s = await api('/api/settings');
+    if (s.llm_provider) document.getElementById('llm_provider').value = s.llm_provider;
+    if (s.llm_base_url) document.getElementById('llm_base_url').value = s.llm_base_url;
+    if (s.llm_api_key_masked) document.getElementById('llm_api_key').value = s.llm_api_key_masked;
+    if (s.llm_model) document.getElementById('llm_model').value = s.llm_model;
+}
+
+async function save() {
+    if (_badLlmKey()) return;
+    const body = {
+        llm_provider: document.getElementById('llm_provider').value,
+        llm_base_url: document.getElementById('llm_base_url').value,
+        llm_api_key: document.getElementById('llm_api_key').value,
+        llm_model: document.getElementById('llm_model').value,
+    };
+    await api('/api/settings', { method: 'PUT', body });
+    toast('配置已保存', 'success');
+}
+
+function _badLlmKey() {
+    const el = document.getElementById('llm_api_key');
+    const v = el ? el.value.trim() : '';
+    if (!v || v.startsWith('********')) return false;   // 空或掩码不校验
+    if (v.length < 20 || /\s/.test(v) || v.indexOf('://') >= 0 || v.indexOf('/') >= 0) {
+        toast('API Key 格式不正确：不能是网址、不能含空格，请只填 Key 本身', 'danger');
+        return true;
+    }
+    return false;
+}
+
+async function testConn() {
+    if (_badLlmKey()) return;
+    const el = document.getElementById('test-result');
+    el.innerHTML = '<span class="text-muted">测试中...</span>';
+    try {
+        const r = await api('/api/settings/test', { method: 'POST' });
+        el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> 连接成功：' + (r.reply || '').substring(0, 80) + '</span>';
+    } catch (e) {
+        el.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> 连接失败：' + e.message + '</span>';
+    }
+}
+
+async function loadCs() {
+    const s = await api('/api/settings');
+    if (s.cs_base_url) document.getElementById('cs_base_url').value = s.cs_base_url;
+    if (s.cs_username) document.getElementById('cs_username').value = s.cs_username;
+    const pwEl = document.getElementById('cs_password');
+    pwEl.value = '';
+    pwEl.placeholder = s.cs_password_masked ? '已配置，留空保持不变' : 'CyberStrikeAI 登录密码';
+    document.getElementById('cs_scan_timeout').value = s.cs_scan_timeout || 900;
+    document.getElementById('cs_fast_mode').checked = (s.cs_fast_mode === undefined || s.cs_fast_mode === '' || s.cs_fast_mode === '1' || s.cs_fast_mode === 1);
+}
+
+async function saveCs() {
+    const chg = document.getElementById('cs_pw_change').checked;
+    const body = {
+        cs_base_url: document.getElementById('cs_base_url').value.trim(),
+        cs_username: document.getElementById('cs_username').value.trim(),
+        cs_scan_timeout: document.getElementById('cs_scan_timeout').value,
+        cs_fast_mode: document.getElementById('cs_fast_mode').checked ? '1' : '0',
+    };
+    if (chg) {
+        body.cs_password = document.getElementById('cs_password').value;
+        body.cs_password_change = true;
+    }
+    await api('/api/settings', { method: 'PUT', body });
+    document.getElementById('cs_pw_change').checked = false;
+    document.getElementById('cs_password').value = '';
+    document.getElementById('cs_password').disabled = true;
+    toast('CyberStrikeAI 配置已保存', 'success');
+}
+
+async function testCs() {
+    const el = document.getElementById('cs-test-result');
+    el.innerHTML = '<span class="text-muted">测试中...</span>';
+    // 直接用已保存的账号密码测试，不用表单值覆盖（避免误改密码导致连接失败）
+    try {
+        const r = await api('/api/cyberstrike/test', { method: 'POST' });
+        el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> 连接成功：漏洞库共 ' + (r.total_vulns || 0) + ' 条记录</span>';
+    } catch (e) {
+        el.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> 连接失败：' + e.message + '</span>';
+    }
+}
+
+let auditPage = 1;
+async function loadAudit(page) {
+    page = page || 1;
+    auditPage = page;
+    const user = (document.getElementById('audit-user').value || '').trim();
+    const q = (document.getElementById('audit-q').value || '').trim();
+    const qs = new URLSearchParams({ page: page, size: 30 });
+    if (user) qs.set('user', user);
+    if (q) qs.set('q', q);
+    try {
+        const d = await api('/api/audit/logs?' + qs.toString());
+        const rows = (d.list || []).map(function (r) {
+            const det = (r.detail || '').length > 120 ? (r.detail.slice(0, 120) + '…') : (r.detail || '');
+            const st = r.status >= 400 ? 'text-danger' : 'text-success';
+            return '<tr><td><small>' + r.created_at + '</small></td><td><small>' + (r.user || '-') + '</small></td>' +
+                '<td><small>' + r.method + '</small></td><td><small>' + r.path + '</small></td>' +
+                '<td><small class="' + st + '">' + r.status + '</small></td>' +
+                '<td><small class="text-muted" title="' + (r.detail || '').replace(/"/g, '&quot;') + '">' + det + '</small></td></tr>';
+        }).join('');
+        document.getElementById('audit-rows').innerHTML = rows || '<tr><td colspan="6" class="text-center text-muted">暂无日志</td></tr>';
+        const totalPages = Math.max(1, Math.ceil((d.total || 0) / 30));
+        document.getElementById('audit-total').textContent = '共 ' + (d.total || 0) + ' 条';
+        document.getElementById('audit-info').textContent = '第 ' + page + ' / ' + totalPages + ' 页';
+        document.getElementById('audit-prev').disabled = page <= 1;
+        document.getElementById('audit-next').disabled = page >= totalPages;
+    } catch (e) {
+        document.getElementById('audit-rows').innerHTML = '<tr><td colspan="6" class="text-center text-danger">加载失败：' + e.message + '</td></tr>';
+    }
+}
+
+async function loadMaint() {
+    try {
+        const d = await api('/api/maintenance/info');
+        document.getElementById('mt-days').value = d.retention_days;
+        document.getElementById('mt-keep').value = d.backup_keep;
+        document.getElementById('mt-time').value = d.maint_time || '03:30';
+        document.getElementById('mt-backup').checked = !!d.backup_enabled;
+        const sizeMb = (d.db_size / 1048576).toFixed(2);
+        let info = '数据库 ' + sizeMb + ' MB';
+        if (d.last_backup) {
+            const t = (d.last_backup.file || '').replace('ai_security_', '').replace('.db', '');
+            info += ' · 最近备份 ' + t + '（' + ((d.last_backup.size || 0) / 1048576).toFixed(2) + ' MB）';
+        } else {
+            info += ' · 暂无备份';
+        }
+        document.getElementById('maint-info').textContent = info;
+    } catch (e) { /* ignore */ }
+}
+
+async function saveMaint() {
+    const body = {
+        retention_days: parseInt(document.getElementById('mt-days').value || '90', 10),
+        backup_keep: parseInt(document.getElementById('mt-keep').value || '14', 10),
+        maint_time: document.getElementById('mt-time').value || '03:30',
+        backup_enabled: document.getElementById('mt-backup').checked,
+    };
+    await api('/api/maintenance/settings', { method: 'PUT', body });
+    toast('维护设置已保存', 'success');
+    loadMaint();
+}
+
+async function doCleanup() {
+    if (!confirm('立即清理超过保留期的已完成任务？该操作不可恢复。')) return;
+    try {
+        const r = await api('/api/maintenance/cleanup', { method: 'POST' });
+        toast('已清理：扫描任务 ' + (r.scan_jobs || 0) + ' 个、检测任务 ' + (r.detect_jobs || 0) + ' 个', 'success');
+        loadMaint();
+    } catch (e) { toast('清理失败：' + e.message, 'danger'); }
+}
+
+async function doBackup() {
+    try {
+        const r = await api('/api/maintenance/backup', { method: 'POST' });
+        toast('备份完成：' + r.file, 'success');
+        loadMaint();
+    } catch (e) { toast('备份失败：' + e.message, 'danger'); }
+}
+
+async function loadOsint() {
+    try {
+        const d = await api('/api/osint/status');
+        document.getElementById('os-limit').value = d.daily_limit;
+        const el = document.getElementById('os-status');
+        if (d.fofa_configured) {
+            el.innerHTML = '<span class="text-success">已配置</span> · 今日已用 ' + d.used_today + '/' + d.daily_limit;
+        } else {
+            el.innerHTML = '<span class="text-danger">未配置 FOFA_KEY</span> · 子域枚举仍可用';
+        }
+    } catch (e) {}
+}
+
+async function saveOsint() {
+    await api('/api/osint/settings', { method: 'PUT', body: { fofa_daily_limit: parseInt(document.getElementById('os-limit').value || '20', 10) } });
+    toast('已保存', 'success');
+    loadOsint();
+}
+
+load();
+loadCs();
+window.addEventListener('pageshow', function (e) {
+    if (e.persisted) {
+        if (document.getElementById('cs_password')) document.getElementById('cs_password').value = '';
+        if (document.getElementById('llm_api_key')) document.getElementById('llm_api_key').value = '';
+    }
+});
+loadMaint();
+loadOsint();
+loadAudit(1);
+</script>
+{% endblock %}

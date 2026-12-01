@@ -1,0 +1,33 @@
+# 本地配置与密钥
+.env.local
+.env
+.secret_key
+
+# 数据库与备份
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# 上传文件
+uploads/
+
+# 日志
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地会话/临时
+docs/开发会话记录_*.md
+tmp/
+.pytest_cache/

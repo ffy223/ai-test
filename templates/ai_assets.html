@@ -1,0 +1,1080 @@
+{% extends "layout.html" %}
+{% block title %}AI 资产探查{% endblock %}
+{% block page_title %}<i class="bi bi-radar me-2"></i>AI 资产探查{% endblock %}
+{% block content %}
+<div class="asset-tabs" style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+    <button class="btn btn-sm btn-primary asset-tab-btn" data-tab="collect" onclick="switchAssetTab('collect')"><i class="bi bi-search"></i> 信息收集</button>
+    <button class="btn btn-sm btn-outline-primary asset-tab-btn" data-tab="mapping" onclick="switchAssetTab('mapping')"><i class="bi bi-diagram-3"></i> 批量测绘</button>
+</div>
+<div id="pane-collect" class="asset-pane">
+<div class="card-box mb-3" style="padding:12px 16px;margin-bottom:12px;">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;"><i class="bi bi-geo-alt"></i> 城市随机备案查询</span>
+        <input id="city-asset-name" class="form-control form-control-sm" style="width:160px;" placeholder="城市，如 长沙">
+        <select id="city-asset-limit" class="form-select form-select-sm" style="width:110px;">
+            <option value="10">10 家单位</option>
+            <option value="20" selected>20 家单位</option>
+            <option value="40">40 家单位</option>
+        </select>
+        <button class="btn btn-sm btn-primary" onclick="cityAssetDiscover()"><i class="bi bi-search"></i> 发现资产</button>
+        <span class="small text-muted">从备案库检索该城市的单位和备案应用/模型</span>
+    </div>
+    <div id="city-asset-box" style="display:none;margin-top:10px;"></div>
+</div>
+<!-- 域名关联发现 -->
+<div class="card-box mb-3" style="padding:12px 16px;margin-bottom:12px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;margin:0;font-size:15px;"><i class="bi bi-diagram-2 me-2"></i>域名关联发现（子域枚举 / FOFA）</h6>
+        <span class="text-muted" style="font-size:11px;">结果只作为候选，需加入批量测绘后人工确认</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="osint-domain" class="form-control form-control-sm" style="flex:1;min-width:220px;max-width:360px;"
+               placeholder="根域名，如 example.com">
+        <button class="btn btn-sm btn-primary" onclick="osintSubdomains(false)"><i class="bi bi-search"></i> 枚举子域</button>
+        <label class="small text-muted" style="margin:0;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="osint-refresh"> 忽略缓存
+        </label>
+        <span id="osint-sub-info" class="small text-muted"></span>
+    </div>
+    <div id="osint-sub-box" style="display:none;margin-top:8px;">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <span id="osint-sub-src" class="small text-muted"></span>
+            <button class="btn btn-sm btn-outline-success" onclick="osintAddSelected()"><i class="bi bi-plus-circle"></i> 将勾选加入批量测绘目标</button>
+        </div>
+        <div style="max-height:200px;overflow:auto;">
+            <table class="table table-sm" style="font-size:12px;margin:0;">
+                <thead><tr><th style="width:30px;"><input type="checkbox" onchange="document.querySelectorAll('.osint-sub-chk').forEach(c=>c.checked=this.checked)"></th><th>子域</th><th style="width:130px;">IP</th></tr></thead>
+                <tbody id="osint-sub-rows"></tbody>
+            </table>
+        </div>
+    </div>
+    <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #eee;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div id="osint-fofa-controls" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;">FOFA 查询</span>
+                <input id="osint-fofa-q" class="form-control form-control-sm" style="flex:1;min-width:240px;max-width:460px;"
+                       placeholder='如：app="某某公司" 或 cert="example.com" 或 org="单位名"'>
+                <select id="osint-fofa-size" class="form-select form-select-sm" style="width:96px;">
+                    <option value="50">50 条</option><option value="100" selected>100 条</option><option value="200">200 条</option>
+                </select>
+                <button class="btn btn-sm btn-outline-primary" onclick="osintFofa(false)"><i class="bi bi-cloud-download"></i> 查询</button>
+            </div>
+            <span id="osint-fofa-info" class="small text-muted"></span>
+        </div>
+        <div id="osint-fofa-box" style="display:none;margin-top:8px;">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span id="osint-fofa-src" class="small text-muted"></span>
+                <button class="btn btn-sm btn-outline-success" onclick="osintAddFofa()"><i class="bi bi-plus-circle"></i> 将勾选加入批量测绘目标</button>
+            </div>
+            <div style="max-height:200px;overflow:auto;">
+                <table class="table table-sm" style="font-size:12px;margin:0;">
+                    <thead><tr><th style="width:30px;"></th><th>host</th><th style="width:110px;">IP:端口</th><th>标题</th></tr></thead>
+                    <tbody id="osint-fofa-rows"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #eee;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;">APP 商店检索</span>
+            <input id="osint-app-term" class="form-control form-control-sm" style="flex:1;min-width:200px;max-width:320px;"
+                   placeholder="应用名或公司名，如：创作魔方">
+            <button class="btn btn-sm btn-outline-primary" onclick="osintAppStore()"><i class="bi bi-app-indicator"></i> 检索</button>
+            <button class="btn btn-sm btn-outline-success" onclick="osintAddApps()"><i class="bi bi-plus-circle"></i> 勾选加入目标</button>
+            <span id="osint-app-info" class="small text-muted"></span>
+        </div>
+        <div id="osint-app-box" style="display:none;margin-top:8px;">
+            <div style="max-height:180px;overflow:auto;">
+                <table class="table table-sm" style="font-size:12px;margin:0;">
+                    <thead><tr><th style="width:30px;"></th><th>应用名称</th><th style="width:220px;">开发者/单位</th><th style="width:80px;">版本</th></tr></thead>
+                    <tbody id="osint-app-rows"></tbody>
+                </table>
+            </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+            <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;">登记小程序</span>
+            <input id="osint-wx-name" class="form-control form-control-sm" style="width:220px;" placeholder="小程序名称">
+            <input id="osint-wx-org" class="form-control form-control-sm" style="width:200px;" placeholder="责任单位（可选）">
+            <button class="btn btn-sm btn-outline-success" onclick="osintAddMiniProgram()"><i class="bi bi-plus-circle"></i> 加入目标</button>
+            <span class="small text-muted">小程序无公开检索接口，按名称登记入册后可在应用资产清单核验</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+            <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;">ICP 反查</span>
+            <input id="osint-icp-q" class="form-control form-control-sm" style="width:280px;" placeholder="单位名称 或 域名" onkeydown="if(event.key==='Enter')osintIcp()">
+            <button class="btn btn-sm btn-outline-primary" onclick="osintIcp()"><i class="bi bi-globe"></i> 查官网</button>
+            <span class="small text-muted">单位名→备案域名；域名→备案主体/备案号</span>
+        </div>
+        <div id="osint-icp-box" style="display:none;margin-top:6px;background:#f8f9fa;border-radius:6px;padding:8px 10px;"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+            <span style="font-size:13px;font-weight:600;color:#495057;white-space:nowrap;">同 IP 反查</span>
+            <input id="osint-rev-ip" class="form-control form-control-sm" style="width:220px;" placeholder="IP，如 220.168.30.123" onkeydown="if(event.key==='Enter')osintReverseIp()">
+            <button class="btn btn-sm btn-outline-primary" onclick="osintReverseIp()"><i class="bi bi-hdd-network"></i> 查同IP站点</button>
+            <span class="small text-muted">看这台服务器上还部署了哪些域名</span>
+        </div>
+        <div id="osint-rev-box" style="display:none;margin-top:6px;background:#f8f9fa;border-radius:6px;padding:8px 10px;"></div>
+        <div class="form-text" style="font-size:11px;">
+            批量测绘输入支持：<code>APP:应用名,单位</code>、<code>小程序:名称,单位</code>（这两类不发起扫描，直接登记为“无链接”资产）。
+        </div>
+    </div>
+</div>
+
+<!-- 备案名录检索 -->
+<div class="card-box mb-3" style="padding:12px 16px;margin-bottom:12px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;margin:0;font-size:15px;"><i class="bi bi-journal-text me-2"></i>备案信息检索（大模型 / 算法备案）</h6>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="nom-kw" class="form-control form-control-sm" style="flex:1;min-width:240px;max-width:420px;"
+               placeholder="输入单位、应用或地区关键词，如：长沙 / 广东 / 万兴" onkeydown="if(event.key==='Enter')nominateSearch(1)">
+        <button class="btn btn-sm btn-primary" onclick="nominateSearch(1)"><i class="bi bi-search"></i> 搜索</button>
+        <span style="border-left:1px solid #dee2e6;height:22px;margin:0 4px;"></span>
+        <div class="btn-group">
+            <button class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-database-gear"></i> 更新备案库</button>
+            <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="javascript:nominateCrawl(true)"><i class="bi bi-cloud-download me-1"></i> 采集最新公告</a></li>
+                <li><a class="dropdown-item" href="javascript:nominateExpand()"><i class="bi bi-database-add me-1"></i> 扩充历史公告</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item" href="javascript:document.getElementById('nom-file').click()"><i class="bi bi-upload me-1"></i> 上传本地清单</a></li>
+            </ul>
+        </div>
+        <input type="file" id="nom-file" accept=".pdf,.docx,.xlsx" style="display:none" onchange="nominateImportFile(this)">
+        <input id="nom-url" class="form-control form-control-sm" style="width:230px;" placeholder="指定公告/新闻链接">
+        <button class="btn btn-sm btn-outline-primary" onclick="nominateCrawl(false)"><i class="bi bi-link-45deg"></i> 采集链接</button>
+        <a class="btn btn-sm btn-link p-0" style="font-size:12px;" href="https://beian.cac.gov.cn/#/publicPage" target="_blank">备案查询（人工）</a>
+    </div>
+    <div id="nom-domains" class="small mt-2"></div>
+    <div id="nom-info" class="small text-muted mt-2"></div>
+    <div id="nom-box" style="margin-top:10px;">
+        <table class="table table-hover table-sm" style="font-size:12px;margin:0;">
+            <thead><tr>
+                <th style="width:34px;"><input type="checkbox" id="nom-chk-all" onchange="document.querySelectorAll('.nom-chk').forEach(function(c){c.checked=this.checked;}.bind(this))"></th>
+                <th>单位名称</th>
+                <th>应用 / 产品</th>
+                <th style="width:110px;">类型</th>
+                <th style="width:220px;">备案号</th>
+            </tr></thead>
+            <tbody id="nom-rows"><tr><td colspan="5" class="text-center text-muted">输入关键词后搜索</td></tr></tbody>
+        </table>
+        <div class="d-flex justify-content-between align-items-center mt-2">
+            <div class="text-muted small" id="nom-pager"></div>
+            <div class="d-flex gap-2 align-items-center">
+                <button class="btn btn-sm btn-outline-secondary" id="nom-prev" onclick="nominateSearch(nominatePage-1)">上一页</button>
+                <button class="btn btn-sm btn-outline-secondary" id="nom-next" onclick="nominateSearch(nominatePage+1)">下一页</button>
+                <button class="btn btn-sm btn-outline-success" onclick="nominateAddToJob()"><i class="bi bi-plus-circle"></i> 加入批量测绘（自动找官网）</button>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+<div id="pane-mapping" class="asset-pane" style="display:none;">
+<!-- 批量测绘任务 -->
+<div class="card-box mb-3" style="padding:12px 16px;margin-bottom:12px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 style="font-weight:bold;margin:0;font-size:15px;"><i class="bi bi-diagram-3 me-2"></i>批量测绘任务（一批公司/域名 → 资产测绘 → 可选自动扫描）</h6>
+        <button class="btn btn-sm btn-outline-secondary" onclick="refreshJobs()" style="padding:2px 8px;font-size:12px;"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="flex:1 1 380px;min-width:280px;">
+            <label class="form-label small mb-1">目标列表（每行一个：域名 / IP / 网段 / URL，可在同行用逗号附带公司名）</label>
+            <textarea id="job-targets" rows="3" class="form-control" style="font-family:Consolas,monospace;font-size:12px;"
+                placeholder="deepseek.com,深度求索&#10;qwen.aliyun.com,阿里云&#10;10.1.2.0/24,某园区网段"></textarea>
+            <div class="form-text" style="font-size:11px;line-height:1.5;margin-top:4px;">
+                公司名无法直接反查域名，请在同一行提供域名；公司名会写入责任单位。
+            </div>
+        </div>
+        <div style="flex:0 0 230px;display:flex;flex-direction:column;gap:6px;">
+            <input id="job-name" class="form-control form-control-sm" placeholder="任务名称（可选）">
+            <label class="form-check small" style="display:block;margin:0;">
+                <input class="form-check-input" type="checkbox" id="job-auto-import" checked> 自动收纳为应用资产
+            </label>
+            <label class="form-check small" style="display:block;margin:0;">
+                <input class="form-check-input" type="checkbox" id="job-auto-scan"> 自动 CyberStrike 扫描
+            </label>
+            <label class="form-check small" style="display:block;margin:0;" title="按单位名反查该单位其他备案域名一起测绘（如万兴的 tomoviee.cn、reelmate.cn）">
+                <input class="form-check-input" type="checkbox" id="job-expand-org" checked> 同单位域名扩展
+            </label>
+            <label class="form-check small" style="display:block;margin:0;" title="默认只收录识别为 AI/大模型的资产；勾选后才把无 AI 特征的域名也登记为网站">
+                <input class="form-check-input" type="checkbox" id="job-register-site"> 无AI特征也登记网站
+            </label>
+            <label class="form-check small" style="display:block;margin:0;" title="反查同一 IP 上的其他域名，一起测绘（免费，最多每目标 5 个）">
+                <input class="form-check-input" type="checkbox" id="job-expand-ip"> 同IP旁站扩展
+            </label>
+            <label class="form-check small" style="display:block;margin:0;">
+                <input class="form-check-input" type="checkbox" id="job-cs-fast" checked> 快速模式（推荐）
+            </label>
+            <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#6c757d;">
+                <span>最多扫描</span>
+                <input id="job-scan-limit" type="number" value="5" min="1" max="7" class="form-control form-control-sm" style="width:62px;" title="单次任务 CyberStrike 最多 7 个应用">
+                <span>个（≤7）</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('job-file-input').click()" style="flex:1;" title="目标清单直接导入；名录文件自动找官网"><i class="bi bi-upload"></i> 导入名录/目标文件</button>
+                <span id="roster-status" class="small text-muted"></span>
+                <a id="roster-export" class="small" style="display:none;" href="#"><i class="bi bi-file-earmark-excel"></i> 导出增强结果</a>
+                <button class="btn btn-sm btn-primary" onclick="startJob()" style="flex:1.3;"><i class="bi bi-play-fill"></i> 开始测绘</button>
+            </div>
+            <a class="btn btn-sm btn-link p-0" style="font-size:12px;text-align:left;" href="/api/scan-jobs/template"><i class="bi bi-download"></i> 下载 Excel 模板</a>
+            <input type="file" id="job-file-input" accept=".xlsx,.csv,.txt,text/plain" style="display:none" onchange="importSmartJobFile(this)">
+        </div>
+    </div>
+    <div class="mt-2">
+        <div id="job-list"><span class="text-muted small">暂无任务</span></div>
+        <pre id="job-detail-log" style="display:none;background:#1e1e1e;color:#4ec9b0;font-family:Consolas,monospace;font-size:12px;padding:10px;border-radius:4px;max-height:200px;overflow-y:auto;margin-top:8px;white-space:pre-wrap;"></pre>
+    </div>
+</div>
+<!-- 确认弹窗 -->
+<div id="overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.65);z-index:9999;overflow:auto;" onclick="if(event.target===this)closeConfirm()">
+    <div style="background:#fff;margin:60px auto;max-width:520px;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,0.3);padding:20px;">
+        <h5 id="confirm-title" style="margin-top:0;"><i class="bi bi-check-circle me-2"></i>资产确认</h5>
+        <div id="confirm-body" class="my-3"></div>
+        <div class="text-end">
+            <button class="btn btn-secondary btn-sm me-2" onclick="closeConfirm()">关闭</button>
+            <button class="btn btn-danger btn-sm me-2" onclick="doAction('delete')"><i class="bi bi-x-circle"></i> 无效删除</button>
+            <button class="btn btn-success btn-sm" onclick="doAction('confirm')"><i class="bi bi-check-circle"></i> 确认存在</button>
+        </div>
+    </div>
+</div>
+
+<script>
+function escapeHtml(s) { return escHtml(s); }
+function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+// ===== 批量测绘任务 =====
+let jobTimer = null;
+let pendingBatchJob = 0;
+async function startJob() {
+    const targets = document.getElementById('job-targets').value.trim();
+    if (!targets) { toast('请先输入目标列表', 'warning'); return; }
+    const body = {
+        name: document.getElementById('job-name').value.trim(),
+        targets,
+        auto_import: document.getElementById('job-auto-import').checked,
+        auto_scan: document.getElementById('job-auto-scan').checked,
+        scan_limit: parseInt(document.getElementById('job-scan-limit').value || '5', 10),
+        fast_mode: !!(document.getElementById('job-cs-fast') && document.getElementById('job-cs-fast').checked),
+        expand_org: !!(document.getElementById('job-expand-org') && document.getElementById('job-expand-org').checked),
+        register_site: !!(document.getElementById('job-register-site') && document.getElementById('job-register-site').checked),
+        expand_ip: !!(document.getElementById('job-expand-ip') && document.getElementById('job-expand-ip').checked),
+    };
+    try {
+        const r = await api('/api/scan-jobs', { method: 'POST', body });
+        pendingBatchJob = r.job_id || 0;
+        toast('任务已创建（#' + r.job_id + '，' + r.targets + ' 个目标）', 'success');
+        if (r.errors && r.errors.length) {
+            toast('部分行未识别：' + r.errors.length + ' 行', 'warning');
+        }
+        refreshJobs();
+        startJobPolling();
+    } catch (e) {
+        toast('创建任务失败：' + e.message, 'danger');
+    }
+}
+
+const JOB_STATUS = {pending:'待运行', running:'进行中', done:'已完成', failed:'失败', stopped:'已停止'};
+const JOB_CLS = {pending:'secondary', running:'warning', done:'success', failed:'danger', stopped:'dark'};
+
+async function refreshJobs() {
+    try {
+        const jobs = await api('/api/scan-jobs');
+        const box = document.getElementById('job-list');
+        if (!jobs || !jobs.length) { box.innerHTML = '<span class="text-muted small">暂无任务</span>'; return; }
+        box.innerHTML = '<table class="table table-sm" style="font-size:12px;"><thead><tr>' +
+            '<th style="width:50px;">ID</th><th>任务</th><th style="width:90px;">状态</th>' +
+            '<th style="width:60px;">资产</th><th style="width:60px;">入库</th><th style="width:60px;">扫描</th><th style="width:60px;">漏洞</th>' +
+            '<th style="width:140px;">创建时间</th><th style="width:210px;">操作</th></tr></thead><tbody>' +
+            jobs.map(j => '<tr>' +
+                '<td>#' + j.id + '</td>' +
+                '<td>' + escHtml(j.name || '批量测绘') + '</td>' +
+                '<td><span class="badge text-bg-' + (JOB_CLS[j.status] || 'secondary') + '">' + (JOB_STATUS[j.status] || j.status) + '</span>' +
+                    (j.status === 'done' && (j.asset_count || 0) > (j.app_count || 0)
+                        ? ' <span class="badge text-bg-danger">待处理</span>' : '') + '</td>' +
+                '<td>' + (j.asset_count || 0) + '</td>' +
+                '<td>' + (j.app_count || 0) + '</td>' +
+                '<td>' + (j.scanned_count || 0) + '</td>' +
+                '<td>' + (j.vuln_count || 0) + '</td>' +
+                '<td><small>' + escHtml(j.created_at || '') + '</small></td>' +
+                '<td style="white-space:nowrap;">' +
+                    '<button class="btn btn-sm btn-outline-primary py-0 px-1" onclick="viewJobAssets(' + j.id + ', \'' + escHtml(j.name || '').replace(/'/g, "\\'") + '\')">查看资产</button> ' +
+                    '<button class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="showJobLog(' + j.id + ')">日志</button> ' +
+                    '<button class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="archiveJob(' + j.id + ')">归档</button> ' +
+                    '<button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="deleteJob(' + j.id + ')">删除</button>' +
+                '</td>' +
+            '</tr>').join('') + '</tbody></table>';
+    } catch (e) { /* ignore */ }
+}
+
+async function showJobLog(jid) {
+    try {
+        const j = await api('/api/scan-jobs/' + jid);
+        const pre = document.getElementById('job-detail-log');
+        pre.style.display = 'block';
+        pre.textContent = '任务 #' + j.id + ' ' + (j.name || '') + '［' + (JOB_STATUS[j.status] || j.status) + '］\n' + (j.log || '(暂无日志)');
+        pre.scrollTop = pre.scrollHeight;
+    } catch (e) { toast('读取日志失败：' + e.message, 'danger'); }
+}
+
+function _jobCheckedIds() {
+    return Array.from(document.querySelectorAll('.job-asset-chk:checked')).map(c => parseInt(c.value));
+}
+
+async function viewJobAssets(jid, name) {
+    try {
+        const d = await api('/api/ai-assets?job_id=' + jid + '&page=1&size=200');
+        const list = (d && d.list) || [];
+        let importedApps = [];
+        try {
+            const apps = await api('/api/apps');
+            importedApps = (apps || []).filter(a => Number(a.job_id) === Number(jid));
+        } catch (e) {}
+        let rows = '';
+        if (!list.length) {
+            rows = '<tr><td colspan="7" class="text-center text-muted">该批次暂无资产记录</td></tr>';
+        }
+        list.forEach(a => {
+            const s = Number(a.score) || 0;
+            const cls = s >= 85 ? 'text-bg-success' : s >= 65 ? 'text-bg-primary' : s >= 50 ? 'text-bg-warning' : 'text-bg-secondary';
+            const st = a.status === 'confirmed'
+                ? '<span class="badge text-bg-success">已确认</span>'
+                : '<span class="badge text-bg-warning">待确认</span>';
+            rows += '<tr>' +
+                '<td><input type="checkbox" class="job-asset-chk" value="' + a.id + '"></td>' +
+                '<td>' + escHtml(a.name || a.url || '-') +
+                ((a.org || a.record_no) ? '<div class="small text-muted" style="font-size:11px;">' +
+                    escHtml(a.org || '') + (a.record_no ? (' · ' + escHtml(a.record_no)) : '') + '</div>' : '') +
+                '</td>' +
+                '<td>' + escHtml(a.ai_name || '-') + '</td>' +
+                '<td><span class="badge ' + cls + '">' + s + '</span></td>' +
+                '<td>' + escHtml(a.org || '-') + '</td>' +
+                '<td>' + st + '</td>' +
+                '<td>' + (a.url ? '<a href="' + escHtml(a.url) + '" target="_blank">打开</a>' : '-') + '</td>' +
+            '</tr>';
+        });
+        const html =
+            '<div class="d-flex justify-content-between align-items-center mb-2">' +
+                '<span class="text-muted small">批次 #' + jid + ' ' + escHtml(name || '') + ' · 待确认资产 ' + list.length + ' 条' +
+                    (importedApps.length ? ' · 已收纳应用 ' + importedApps.length + ' 个' : '') + '（最多显示 200 条）</span>' +
+                '<span>' +
+                    '<button class="btn btn-sm btn-success" onclick="jobAssetConfirm(' + jid + ')"><i class="bi bi-check2-square"></i> 收纳选中</button> ' +
+                    '<button class="btn btn-sm btn-outline-danger ms-1" onclick="jobAssetDelete(' + jid + ')"><i class="bi bi-trash"></i> 删除选中</button>' +
+                '</span>' +
+            '</div>' +
+            '<div style="max-height:420px;overflow:auto;">' +
+            '<table class="table table-sm" style="font-size:12px;">' +
+                '<thead><tr><th style="width:30px;"><input type="checkbox" onchange="document.querySelectorAll(\'.job-asset-chk\').forEach(c=>c.checked=this.checked)"></th>' +
+                '<th>名称</th><th style="width:110px;">识别产品</th><th style="width:64px;">置信度</th><th style="width:110px;">责任单位</th><th style="width:72px;">状态</th><th style="width:50px;">URL</th></tr></thead>' +
+                '<tbody>' + rows + '</tbody>' +
+            '</table></div>' +
+            '<div class="form-text">收纳 = 标记已确认并移入「应用资产清单」；删除 = 从测绘结果中移除。处理完可点任务列表的「归档」隐藏该批次。</div>';
+        openModal('批次资产确认 - #' + jid, html, 860);
+    } catch (e) {
+        toast('加载失败：' + e.message, 'danger');
+    }
+}
+
+async function jobAssetConfirm(jid) {
+    const ids = _jobCheckedIds();
+    if (!ids.length) { toast('请先勾选资产', 'warning'); return; }
+    if (!confirm('将选中的 ' + ids.length + ' 条资产确认并移入应用资产清单？')) return;
+    try {
+        for (const id of ids) {
+            try { await api('/api/ai-assets/' + id + '/confirm', { method: 'POST', body: { action: 'confirm' } }); } catch (e) {}
+        }
+        const d = await api('/api/ai-assets/import', { method: 'POST', body: { ids: ids } });
+        toast('已收纳 ' + ids.length + ' 条，新增应用 ' + ((d && d.imported) || 0) + ' 个', 'success');
+        await refreshJobs();
+        await loadList();
+        viewJobAssets(jid, '');
+    } catch (e) {
+        toast('收纳失败：' + e.message, 'danger');
+    }
+}
+
+async function jobAssetDelete(jid) {
+    const ids = _jobCheckedIds();
+    if (!ids.length) { toast('请先勾选资产', 'warning'); return; }
+    if (!confirm('确定删除选中的 ' + ids.length + ' 条测绘资产？删除后不可恢复。')) return;
+    try {
+        await api('/api/ai-assets/batch-delete', { method: 'POST', body: { ids: ids } });
+        toast('已删除 ' + ids.length + ' 条', 'success');
+        await refreshJobs();
+        await loadList();
+        viewJobAssets(jid, '');
+    } catch (e) {
+        toast('删除失败：' + e.message, 'danger');
+    }
+}
+
+async function deleteJob(jid) {
+    if (!confirm('删除探查记录 #' + jid + '？仅删除任务记录，已发现的资产与漏洞会保留（不再归属该批次）。')) return;
+    try {
+        await api('/api/scan-jobs/' + jid, { method: 'DELETE' });
+        toast('已删除探查记录', 'success');
+        await refreshJobs();
+        await loadList();
+    } catch (e) {
+        toast('删除失败：' + e.message, 'danger');
+    }
+}
+
+async function archiveJob(jid) {
+    if (!confirm('归档任务 #' + jid + '？\n\n归档后该任务从列表隐藏，批次报告与已收纳资产仍保留。')) return;
+    const delPending = confirm('是否同时删除该批次【未确认】的资产？\n\n确定 = 删除未确认资产；取消 = 全部保留');
+    try {
+        const r = await api('/api/scan-jobs/' + jid + '/archive', { method: 'POST', body: { delete_pending: delPending } });
+        toast('已归档' + (delPending ? ('，清理未确认资产 ' + (((r && r.deleted_pending) || 0)) + ' 条') : ''), 'success');
+        await refreshJobs();
+        await loadList();
+    } catch (e) {
+        toast('归档失败：' + e.message, 'danger');
+    }
+}
+
+function startJobPolling() {
+    if (jobTimer) clearInterval(jobTimer);
+    jobTimer = setInterval(async () => {
+        await refreshJobs();
+        try {
+            const jobs = await api('/api/scan-jobs');
+            const mine = (jobs || []).find(j => j.id === pendingBatchJob);
+            if (mine && (mine.status === 'done' || mine.status === 'failed' || mine.status === 'stopped')) {
+                const st = mine.status;
+                pendingBatchJob = 0;
+                clearInterval(jobTimer); jobTimer = null;
+                if (st === 'done') {
+                    toast('测绘完成，正在跳转到应用资产清单...', 'success');
+                    setTimeout(function () { window.location.href = '/apps'; }, 800);
+                } else {
+                    loadList();
+                }
+                return;
+            }
+            const active = (jobs || []).some(j => j.status === 'running' || j.status === 'pending');
+            if (!active) { clearInterval(jobTimer); jobTimer = null; loadList(); }
+            const running = (jobs || []).find(j => j.status === 'running');
+            if (running) await showJobLog(running.id);
+        } catch (e) { /* ignore */ }
+    }, 4000);
+}
+
+// ===== ICP 反查 =====
+async function osintIcp() {
+    const q = (document.getElementById('osint-icp-q').value || '').trim();
+    if (!q) { toast('请输入单位名称或域名', 'info'); return; }
+    const box = document.getElementById('osint-icp-box');
+    box.style.display = 'block';
+    box.innerHTML = '<span class="small text-muted">查询中...</span>';
+    try {
+        const d = await api('/api/osint/icp?q=' + encodeURIComponent(q));
+        let html = '<div class="small mb-1">备案主体：<b>' + escapeHtml(d.org || '-') + '</b>' + (d.record_no ? '　备案号：' + escapeHtml(d.record_no) : '') + '</div>';
+        const dns = d.dns || {};
+        if ((dns.A || []).length || (dns.NS || []).length) {
+            html += '<div class="small mb-1">解析：' +
+                (dns.A || []).map(function (ip) { return '<span class="badge text-bg-light border me-1">IP ' + escapeHtml(ip) + '</span>'; }).join('') +
+                (dns.CNAME || []).map(function (c) { return '<span class="badge text-bg-light border me-1">CNAME ' + escapeHtml(c) + '</span>'; }).join('') +
+                (dns.NS || []).slice(0, 3).map(function (n) { return '<span class="badge text-bg-light border me-1">NS ' + escapeHtml(n) + '</span>'; }).join('') +
+                '</div>';
+        }
+        if (d.domains && d.domains.length) {
+            d.domains.forEach(function (it) {
+                html += '<span class="badge text-bg-light border me-2 mb-1" style="cursor:pointer;" onclick="addIcpDomain(this)" data-domain="' + it.domain + '" data-org="' + escapeHtml(d.org || '') + '">' + escapeHtml(it.domain) + ' <i class="bi bi-plus-lg"></i></span>';
+            });
+            html += '<div class="small text-muted">点击域名加入批量测绘目标</div>';
+        } else {
+            html += '<div class="small text-muted">未查到备案域名</div>';
+        }
+        box.innerHTML = html;
+    } catch (e) {
+        box.innerHTML = '<span class="small text-danger">查询失败：' + escapeHtml(e.message) + '</span>';
+    }
+}
+
+function addIcpDomain(el) {
+    const domain = el.getAttribute('data-domain') || '';
+    const org = el.getAttribute('data-org') || '';
+    if (!domain) return;
+    appendJobLines([domain + (org ? (',' + org) : '')], '（ICP 反查）');
+}
+
+// ===== APP 商店检索 / 小程序登记 =====
+let osintAppData = [];
+async function osintAppStore() {
+    const term = document.getElementById('osint-app-term').value.trim();
+    if (!term) { toast('请输入应用名或公司名', 'warning'); return; }
+    const info = document.getElementById('osint-app-info');
+    info.textContent = '检索中...';
+    try {
+        const r = await api('/api/osint/appstore?term=' + encodeURIComponent(term) + '&limit=20');
+        osintAppData = r.results || [];
+        info.textContent = '共 ' + osintAppData.length + ' 个';
+        document.getElementById('osint-app-rows').innerHTML = osintAppData.map((a, i) =>
+            '<tr><td><input type="checkbox" class="osint-app-chk" data-i="' + i + '"></td>' +
+            '<td>' + escHtml(a.name) + '</td>' +
+            '<td>' + escHtml(a.seller || '-') + '</td>' +
+            '<td>' + escHtml(a.version || '') + '</td></tr>').join('');
+        document.getElementById('osint-app-box').style.display = 'block';
+    } catch (e) {
+        info.textContent = '';
+        toast('检索失败：' + e.message, 'danger');
+    }
+}
+function osintAddApps() {
+    const idx = Array.from(document.querySelectorAll('.osint-app-chk:checked')).map(c => parseInt(c.dataset.i));
+    if (!idx.length) { toast('请先勾选应用', 'warning'); return; }
+    const lines = idx.map(i => {
+        const a = osintAppData[i];
+        return 'APP:' + a.name + ',' + (a.seller || '');
+    });
+    osintAppendTargets(lines);
+}
+function osintAddMiniProgram() {
+    const nm = document.getElementById('osint-wx-name').value.trim();
+    const org = document.getElementById('osint-wx-org').value.trim();
+    if (!nm) { toast('请输入小程序名称', 'warning'); return; }
+    osintAppendTargets(['小程序:' + nm + (org ? (',' + org) : '')]);
+}
+
+// ===== 域名关联发现 / 覆盖率 =====
+let osintSubData = [];
+let osintFofaData = [];
+
+function osintAppendTargets(list) {
+    if (!list.length) return;
+    const ta = document.getElementById('job-targets');
+    const cur = ta.value.replace(/\s+$/, '');
+    const NL = String.fromCharCode(10);
+    ta.value = (cur ? cur + NL : '') + list.join(NL);
+    toast('已加入 ' + list.length + ' 个目标到「批量测绘任务」', 'success');
+    ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    ta.focus();
+}
+
+async function osintSubdomains(refresh) {
+    const d = document.getElementById('osint-domain').value.trim();
+    if (!d) { toast('请输入根域名', 'warning'); return; }
+    const info = document.getElementById('osint-sub-info');
+    info.textContent = '枚举中（多源查询，可能需要 10-30 秒）...';
+    try {
+        const r = await api('/api/osint/subdomains', { method: 'POST', body: { domain: d, refresh: !!(refresh || document.getElementById('osint-refresh').checked) } });
+        osintSubData = r.subdomains || [];
+        const src = r.sources || {};
+        const srcTxt = Object.keys(src).map(k => k + (src[k] < 0 ? '(失败)' : ':' + src[k])).join('，');
+        document.getElementById('osint-sub-src').textContent = '共 ' + osintSubData.length + ' 个' + (r.cached ? '（来自缓存）' : '') + ' · 来源：' + srcTxt;
+        document.getElementById('osint-sub-rows').innerHTML = osintSubData.map(x =>
+            '<tr><td><input type="checkbox" class="osint-sub-chk" data-name="' + escHtml(x.name) + '"></td>' +
+            '<td>' + escHtml(x.name) + '</td><td>' + escHtml(x.ip || '-') + '</td></tr>').join('');
+        document.getElementById('osint-sub-box').style.display = 'block';
+        info.textContent = '';
+    } catch (e) {
+        info.textContent = '';
+        toast('枚举失败：' + e.message, 'danger');
+    }
+}
+
+function osintAddSelected() {
+    const names = Array.from(document.querySelectorAll('.osint-sub-chk:checked')).map(c => c.dataset.name);
+    if (!names.length) { toast('请先勾选子域', 'warning'); return; }
+    osintAppendTargets(names);
+}
+
+async function osintFofa(refresh) {
+    const q = document.getElementById('osint-fofa-q').value.trim();
+    if (!q) { toast('请输入 FOFA 查询语句', 'warning'); return; }
+    const size = parseInt(document.getElementById('osint-fofa-size').value || '100', 10);
+    const info = document.getElementById('osint-fofa-info');
+    info.textContent = '查询中...';
+    try {
+        const r = await api('/api/osint/fofa', { method: 'POST', body: { query: q, size: size, refresh: !!refresh } });
+        osintFofaData = r.results || [];
+        document.getElementById('osint-fofa-src').textContent = '返回 ' + osintFofaData.length + ' 条' + (r.cached ? '（缓存，未消耗配额）' : '（已消耗 1 次配额）');
+        document.getElementById('osint-fofa-rows').innerHTML = osintFofaData.map((x, i) => {
+            const host = x.host || '';
+            const url = host.indexOf('://') >= 0 ? host : ('http://' + host);
+            return '<tr><td><input type="checkbox" class="osint-fofa-chk" data-url="' + escHtml(url) + '"></td>' +
+                '<td>' + escHtml(host || '-') + '</td>' +
+                '<td>' + escHtml((x.ip || '') + ':' + (x.port || '')) + '</td>' +
+                '<td>' + escHtml(x.title || '-') + '</td></tr>';
+        }).join('');
+        document.getElementById('osint-fofa-box').style.display = 'block';
+        info.textContent = '';
+        osintStatus();
+    } catch (e) {
+        info.textContent = '';
+        toast('FOFA 查询失败：' + e.message, 'danger');
+    }
+}
+
+function osintAddFofa() {
+    const urls = Array.from(document.querySelectorAll('.osint-fofa-chk:checked')).map(c => c.dataset.url);
+    if (!urls.length) { toast('请先勾选结果', 'warning'); return; }
+    osintAppendTargets(urls);
+}
+
+async function osintStatus() {
+    try {
+        const d = await api('/api/osint/status');
+        const el = document.getElementById('osint-fofa-info');
+        const ctl = document.getElementById('osint-fofa-controls');
+        if (!d.fofa_configured) {
+            if (ctl) ctl.style.display = 'none';
+            el.innerHTML = '<span class="text-muted">FOFA 未启用（子域枚举无需 Key，仍可正常使用）</span>';
+        } else {
+            if (ctl) ctl.style.display = 'flex';
+            el.innerHTML = '<span class="text-success">已配置</span> · 今日已用 ' + d.used_today + '/' + d.daily_limit;
+        }
+    } catch (e) {}
+}
+
+let allRows = [];
+let currentPage = 1;
+const PAGE_SIZE = 30;
+let selectedIds = new Set();
+let currentId = 0;
+
+async function loadList() {
+    const kw = document.getElementById('f-kw').value;
+    const st = document.getElementById('f-status').value;
+    const qs = new URLSearchParams();
+    if (kw) qs.set('kw', kw);
+    if (st) qs.set('status', st);
+    qs.set('page', currentPage);
+    qs.set('size', PAGE_SIZE);
+    try {
+        const d = await api('/api/ai-assets?' + qs.toString());
+        allRows = (d && d.list) || [];
+        renderTable();
+        renderPager((d && d.total) || 0);
+    } catch(e) {
+        document.getElementById('tbody').innerHTML = '<tr><td colspan="10" class="text-center text-danger">加载失败: ' + (e && e.message ? e.message : e) + '</td></tr>';
+    }
+}
+
+function scoreBadge(s) {
+    s = Number(s) || 0;
+    const cls = s >= 85 ? 'text-bg-success' : s >= 65 ? 'text-bg-primary' : s >= 50 ? 'text-bg-warning' : 'text-bg-secondary';
+    return '<span class="badge ' + cls + '">' + s + '</span>';
+}
+
+function exportAssets() {
+    const kw = document.getElementById('f-kw').value;
+    const st = document.getElementById('f-status').value;
+    const qs = new URLSearchParams();
+    if (kw) qs.set('kw', kw);
+    if (st) qs.set('status', st);
+    window.location.href = '/api/ai-assets/export?' + qs.toString();
+}
+
+function renderTable() {
+    if (!allRows.length) {
+        document.getElementById('tbody').innerHTML = '<tr><td colspan="10" class="text-center text-muted">暂无记录</td></tr>';
+        return;
+    }
+    document.getElementById('tbody').innerHTML = allRows.map(r => {
+        const stBadge = r.status === 'confirmed'
+            ? '<span class="badge text-bg-success">已确认</span>'
+            : '<span class="badge text-bg-warning">待确认</span>';
+        const checked = selectedIds.has(r.id) ? 'checked' : '';
+        return '<tr>' +
+            '<td><input type="checkbox" ' + checked + ' onchange="toggleRow(' + r.id + ', this)"></td>' +
+            '<td>' + r.id + '</td>' +
+            '<td>' + (r.name || '-') + '</td>' +
+            '<td><a href="' + (r.url||'#') + '" target="_blank" class="text-decoration-none" style="font-size:12px;">' + (r.url||'-') + '</a></td>' +
+            '<td style="font-size:12px;">' + (r.ip ? (r.ip + ':' + (r.port||'')) : '-') + '</td>' +
+            '<td>' + (r.ai_name || r.title || '-') + '</td>' +
+            '<td class="text-center">' + scoreBadge(r.score) + '</td>' +
+            '<td class="text-center">' + stBadge + '</td>' +
+            '<td style="font-size:12px;">' + (r.last_seen || r.first_seen || '-') + '</td>' +
+            '<td class="text-center" style="white-space:nowrap;">' +
+                '<button class="btn btn-sm btn-outline-primary" onclick="openConfirm(' + r.id + ')"><i class="bi bi-check-circle"></i> 去确认</button>' +
+            '</td>' +
+        '</tr>';
+    }).join('');
+}
+
+function renderPager(total) {
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+    document.getElementById('pager-info').textContent = '共 ' + total + ' 条记录，第 ' + currentPage + ' / ' + totalPages + ' 页（已选 ' + selectedIds.size + ' 条）';
+    let btns = '';
+    const ps = Math.max(1, currentPage - 3), pe = Math.min(totalPages, currentPage + 3);
+    if (ps > 1) btns += '<button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(1)">1</button><span class="mx-1 text-muted">...</span>';
+    for (let i = ps; i <= pe; i++) btns += '<button class="btn btn-sm ' + (i===currentPage?'btn-primary':'btn-outline-secondary') + '" onclick="gotoPage(' + i + ')">' + i + '</button>';
+    if (pe < totalPages) btns += '<span class="mx-1 text-muted">...</span><button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(' + totalPages + ')">' + totalPages + '</button>';
+    document.getElementById('pager-btns').innerHTML = btns;
+}
+
+function gotoPage(p) { currentPage = p; loadList(); }
+function doSearch() { currentPage = 1; loadList(); }
+function showAll() { document.getElementById('f-kw').value=''; document.getElementById('f-status').value=''; currentPage=1; loadList(); }
+
+function toggleAll(cb) {
+    if (cb.checked) allRows.forEach(r => selectedIds.add(r.id));
+    else allRows.forEach(r => selectedIds.delete(r.id));
+    renderTable();
+}
+function toggleRow(id, cb) {
+    if (cb.checked) selectedIds.add(id); else selectedIds.delete(id);
+}
+
+function openConfirm(id) {
+    const r = allRows.find(x => x.id === id);
+    if (!r) return;
+    currentId = id;
+    document.getElementById('confirm-body').innerHTML =
+        '<p><b>应用名称：</b>' + (r.name||'-') + '</p>' +
+        '<p><b>访问URL：</b>' + (r.url||'-') + '</p>' +
+        '<p><b>AI名称/指纹：</b>' + (r.ai_name||r.title||'-') + '</p>' +
+        '<div class="mb-2"><label class="small text-muted">所属单位</label>' +
+        '<input type="text" id="cf-org" class="form-control form-control-sm" value="' + (r.org||'') + '" placeholder="如：长沙市数据局"></div>' +
+        '<div class="mb-2"><label class="small text-muted">所在区县</label>' +
+        '<input type="text" id="cf-district" class="form-control form-control-sm" value="' + (r.district||'') + '" placeholder="如：岳麓区"></div>' +
+        '<div class="mb-2"><label class="small text-muted">备案号</label>' +
+        '<input type="text" id="cf-record" class="form-control form-control-sm" value="' + (r.record_no||'') + '" placeholder="如：湘ICP备xxxxxxxx号"></div>' +
+        '<hr><p class="text-muted small">请补充以上信息后点"确认存在"保存；选择"无效删除"将从列表中删除该记录。</p>';
+    document.getElementById('overlay').style.display = 'block';
+}
+function closeConfirm() { document.getElementById('overlay').style.display = 'none'; }
+
+async function doAction(action) {
+    const payload = { action: action };
+    if (action === 'confirm') {
+        payload.org = document.getElementById('cf-org').value.trim();
+        payload.district = document.getElementById('cf-district').value.trim();
+        payload.record_no = document.getElementById('cf-record').value.trim();
+    }
+    try {
+        await api('/api/ai-assets/' + currentId + '/confirm', { method: 'POST', body: payload });
+        closeConfirm();
+        await loadList();
+    } catch(e) {}
+}
+
+async function batchConfirm() {
+    if (selectedIds.size === 0) { alert('请先勾选要确认的资产记录'); return; }
+    if (!confirm('将选中的 ' + selectedIds.size + ' 条资产标记为"已确认"并移入应用资产清单？')) return;
+    try {
+        // 1) 批量确认状态
+        for (const id of selectedIds) {
+            try { await api('/api/ai-assets/' + id + '/confirm', { method: 'POST', body: { action: 'confirm' } }); } catch(e) {}
+        }
+        // 2) 批量导入apps表
+        const d = await api('/api/ai-assets/import', { method: 'POST', body: { ids: Array.from(selectedIds) } });
+        alert('批量确认完成：共处理 ' + selectedIds.size + ' 条，新增应用 ' + d.imported + ' 个');
+        selectedIds.clear();
+        await loadList();
+    } catch(e) {}
+}
+
+async function importAndScan() {
+    if (selectedIds.size === 0) { alert('请先勾选要收纳并扫描的资产'); return; }
+    try {
+        for (const id of selectedIds) {
+            try { await api('/api/ai-assets/' + id + '/confirm', { method: 'POST', body: { action: 'confirm' } }); } catch (e) {}
+        }
+        const d = await api('/api/ai-assets/import', { method: 'POST', body: { ids: Array.from(selectedIds) } });
+        const appIds = d.app_ids || [];
+        if (!appIds.length) { alert('收纳完成，但没有可扫描的应用'); selectedIds.clear(); await loadList(); return; }
+        const job = await api('/api/detect-jobs', { method: 'POST', body: {
+            app_ids: appIds, types: ['network'], use_cyberstrike: true, fast_mode: true,
+            cs_limit: 5, name: '资产库收纳扫描'
+        } });
+        alert('已收纳 ' + (d.imported || 0) + ' 个，已提交 CyberStrike 扫描任务 #' + job.id + '（可到应用页“检测任务”查看进度）');
+        selectedIds.clear();
+        await loadList();
+    } catch (e) { toast('操作失败：' + e.message, 'danger'); }
+}
+
+async function batchDelete() {
+    if (selectedIds.size === 0) { alert('请先勾选要删除的资产记录'); return; }
+    if (!confirm('确定删除选中的 ' + selectedIds.size + ' 条测绘资产？删除后不可恢复。')) return;
+    try {
+        const d = await api('/api/ai-assets/batch-delete', { method: 'POST', body: { ids: Array.from(selectedIds) } });
+        alert('已删除 ' + (d.deleted || 0) + ' 条资产记录');
+        selectedIds.clear();
+        await loadList();
+    } catch(e) {}
+}
+
+// 等待common.js加载完成后再初始化
+function switchAssetTab(name) {
+    ['collect', 'mapping'].forEach(function (t) {
+        const pane = document.getElementById('pane-' + t);
+        if (pane) pane.style.display = (t === name) ? 'block' : 'none';
+    });
+    document.querySelectorAll('.asset-tab-btn').forEach(function (b) {
+        const on = b.getAttribute('data-tab') === name;
+        b.className = 'btn btn-sm asset-tab-btn ' + (on ? 'btn-primary' : 'btn-outline-primary');
+    });
+    if (name === 'mapping') { try { refreshJobs(); } catch (e) { } }
+}
+
+
+let rosterRows = [];
+let rosterTimer = null;
+let rosterJob = 0;
+
+async function rosterPoll() {
+    if (!rosterJob) return;
+    try {
+        const d = await api('/api/roster/enrich/' + rosterJob);
+        document.getElementById('roster-status').textContent = d.status === 'done' ? ('完成，共 ' + d.total + ' 行') : ('采集中 ' + d.done + ' / ' + d.total);
+        if (d.status === 'done') {
+            clearInterval(rosterTimer); rosterTimer = null;
+            rosterRows = d.rows || [];
+            rosterApply();
+        }
+    } catch (e) {
+        clearInterval(rosterTimer); rosterTimer = null;
+        document.getElementById('roster-status').textContent = '采集失败：' + e.message;
+    }
+}
+
+function rosterApply() {
+    const lines = [];
+    let withUrl = 0, registered = 0;
+    rosterRows.forEach(function (r) {
+        if ((r.domains || []).length) {
+            withUrl++;
+            r.domains.forEach(function (dm) {
+                lines.push(dm + ',' + (r.org || '') + ',' + (r.province || '') + ',' + (r.city || '') + ',,' + (r.record_no || ''));
+            });
+        } else if (r.org || r.name) {
+            registered++;
+            const typ = (r.app_type || '').toUpperCase();
+            const prefix = typ.indexOf('小程序') >= 0 ? '小程序' : (typ.indexOf('APP') >= 0 ? 'APP' : '网站');
+            lines.push(prefix + ':' + (r.name || r.org) + ',' + (r.org || '') + ',' + (r.province || '') + ',' + (r.city || '') + ',,' + (r.record_no || ''));
+        }
+    });
+    appendJobLines(lines, '（名录增强：' + withUrl + ' 行找到官网，' + registered + ' 行登记）');
+    const st = document.getElementById('roster-status');
+    if (st) st.textContent = '完成：' + rosterRows.length + ' 行，' + withUrl + ' 行可测绘，' + registered + ' 行仅登记';
+    const ex = document.getElementById('roster-export');
+    if (ex) { ex.href = '/api/roster/enrich/' + rosterJob + '/export'; ex.style.display = 'inline'; }
+    switchAssetTab('mapping');
+}
+
+window.addEventListener('load', function() {
+    loadList();
+    refreshJobs();
+    startJobPolling();
+    osintStatus();
+    // 信息收集页“加入批量测绘”通过 localStorage 传递目标
+    try {
+        const pend = localStorage.getItem('aitest_pending_targets');
+        if (pend) {
+            localStorage.removeItem('aitest_pending_targets');
+            const lines = JSON.parse(pend);
+            if (Array.isArray(lines) && lines.length) {
+                appendJobLines(lines, '（来自信息收集页）');
+            }
+        }
+    } catch (e) { }
+});
+
+// 从 txt 导入一批目标：每行一个网址/IP/网段/域名，空行与 # 注释忽略
+let nominateLines = [];
+let nominateRows = [];
+let nominatePage = 1;
+
+function switchAssetTab(name) {
+    ['collect', 'mapping'].forEach(function (t) {
+        const pane = document.getElementById('pane-' + t);
+        if (pane) pane.style.display = (t === name) ? 'block' : 'none';
+    });
+    document.querySelectorAll('.asset-tab-btn').forEach(function (b) {
+        const on = b.getAttribute('data-tab') === name;
+        b.className = 'btn btn-sm asset-tab-btn ' + (on ? 'btn-primary' : 'btn-outline-primary');
+    });
+}
+
+async function nominateSearch(page) {
+    page = page || 1;
+    nominatePage = page;
+    const kw = (document.getElementById('nom-kw').value || '').trim();
+    try {
+        const res = await api('/api/nominate/search?kw=' + encodeURIComponent(kw) + '&page=' + page + '&size=20');
+        nominateRows = res.list || [];
+        let html = '';
+        nominateRows.forEach(function (r) {
+            html += '<tr><td><input type="checkbox" class="nom-chk" data-id="' + r.id + '"></td>' +
+                '<td>' + escapeHtml(r.org || '-') + '</td>' +
+                '<td><small>' + escapeHtml(r.product || r.algo_name || '-') + '</small></td>' +
+                '<td><small>' + escapeHtml(r.role || '-') + '</small></td>' +
+                '<td><small>' + escapeHtml(r.record_no || '-') + '</small></td></tr>';
+        });
+        document.getElementById('nom-rows').innerHTML = html || '<tr><td colspan="5" class="text-center text-muted">没有匹配的记录</td></tr>';
+        const totalPages = Math.max(1, Math.ceil((res.total || 0) / 20));
+        document.getElementById('nom-pager').textContent = '共 ' + (res.total || 0) + ' 条，第 ' + page + ' / ' + totalPages + ' 页';
+        document.getElementById('nom-prev').disabled = page <= 1;
+        document.getElementById('nom-next').disabled = page >= totalPages;
+        document.getElementById('nom-info').textContent = kw ? ('关键词「' + kw + '」命中 ' + (res.total || 0) + ' 条') : '';
+        resolveNominateDomains(nominateRows);
+    } catch (e) {
+        const info = document.getElementById('nom-info');
+        if (info) info.textContent = '搜索失败：' + e.message;
+    }
+}
+
+async function resolveNominateDomains(rows) {
+    const box = document.getElementById('nom-domains');
+    if (!box) return;
+    if (!rows || !rows.length) { box.innerHTML = ''; return; }
+    const orgs = [];
+    rows.forEach(function (r) { if (r.org && orgs.indexOf(r.org) < 0) orgs.push(r.org); });
+    orgs.splice(5);
+    box.innerHTML = '<span class="text-muted">正在查这些单位的备案官网...</span>';
+    const found = [];
+    for (let i = 0; i < orgs.length; i++) {
+        try {
+            const d = await api('/api/osint/icp?q=' + encodeURIComponent(orgs[i]));
+            (d.domains || []).forEach(function (it) { found.push({ domain: it.domain, org: d.org || orgs[i] }); });
+        } catch (e) { }
+    }
+    if (!found.length) { box.innerHTML = '<span class="text-muted">未查到这些单位的备案官网</span>'; return; }
+    let html = '<span class="me-2">查到官网（点击加入测绘）：</span>';
+    found.slice(0, 20).forEach(function (f) {
+        html += '<span class="badge text-bg-light border me-2 mb-1" style="cursor:pointer;" onclick="addIcpDomain(this)" data-domain="' + f.domain + '" data-org="' + escapeHtml(f.org) + '">' + escapeHtml(f.domain) + ' <i class="bi bi-plus-lg"></i></span>';
+    });
+    box.innerHTML = html;
+}
+
+async function nominateAddToJob() {
+    let ids = [];
+    document.querySelectorAll('.nom-chk').forEach(function (c) { if (c.checked) ids.push(parseInt(c.getAttribute('data-id'), 10)); });
+    if (!ids.length) ids = nominateRows.map(function (r) { return r.id; });
+    if (!ids.length) { toast('没有可加入的记录', 'info'); return; }
+    toast('正在按单位查询备案官网（' + ids.length + ' 条），请稍候...', 'info');
+    try {
+        const res = await api('/api/nominate/to-lines', { method: 'POST', body: { ids: ids, resolve: true } });
+        appendJobLines(res.lines || [], '（备案库 ' + ids.length + ' 条：发现官网 ' + (res.resolved || 0) + ' 个，无官网 ' + (res.unresolved || 0) + ' 个）');
+        if (res.unresolved) {
+            const miss = (res.missing_orgs || []).slice(0, 5).join('、');
+            toast('有 ' + res.unresolved + ' 条没查到备案域名，已按 APP/网站 登记（无 URL 不能扫）' + (miss ? '，如：' + miss : ''), 'info');
+        }
+        switchAssetTab('mapping');
+    } catch (e) { }
+}
+
+async function nominateCrawl(latest) {
+    const kw = (document.getElementById('nom-kw').value || '').trim();
+    const url = latest ? '' : (document.getElementById('nom-url').value || '').trim();
+    if (!latest && !url) { toast('请填写公告链接，或点击「采集最新公告」', 'info'); return; }
+    toast('正在采集公告附件并解析，可能需要 1-2 分钟...', 'info');
+    document.getElementById('nom-info').textContent = '采集中...';
+    try {
+        const res = await api('/api/nominate/crawl', { method: 'POST', body: { url: url, keywords: latest ? '全部' : (kw || '全部') } });
+        toast('采集完成，入库 ' + (res.saved || 0) + ' 条', 'success');
+        await nominateSearch(1);
+    } catch (e) {
+        document.getElementById('nom-info').textContent = '采集失败：' + e.message;
+    }
+}
+
+async function nominateExpand() {
+    if (!confirm('从中央网信办历史公告中采集备案清单并入库（每次最多 3 份，可能需要 1-3 分钟），继续？')) return;
+    toast('正在采集历史备案公告，请稍候...', 'info');
+    document.getElementById('nom-info').textContent = '正在采集历史公告并解析，请稍候...';
+    try {
+        const res = await api('/api/nominate/expand', { method: 'POST', body: { limit: 3 } });
+        const items = res.items || [];
+        const ok = items.filter(function (x) { return !x.error; });
+        const saved = ok.reduce(function (s, x) { return s + (x.saved || 0); }, 0);
+        const fail = items.filter(function (x) { return x.error; }).length;
+        toast('扩充完成：' + ok.length + ' 份公告，新增入库 ' + saved + ' 条' + (fail ? ('，失败 ' + fail + ' 份') : ''), 'success');
+        await nominateSearch(1);
+    } catch (e) {
+        document.getElementById('nom-info').textContent = '扩充失败：' + e.message;
+    }
+}
+
+async function nominateImportFile(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append('file', f);
+    fd.append('keywords', '全部');
+    toast('正在解析并入库...', 'info');
+    try {
+        const res = await api('/api/nominate/import', { method: 'POST', body: fd });
+        toast('已解析 ' + (res.parsed || 0) + ' 条，新增入库 ' + (res.saved || 0) + ' 条', 'success');
+        await nominateSearch(1);
+    } catch (e) { }
+    input.value = '';
+}
+
+function appendJobLines(lines, extra) {
+    const NL = String.fromCharCode(10);
+    const uniq = Array.from(new Set(lines || []));
+    if (!uniq.length) {
+        alert('文件里没有可识别的目标。要求：含目标（域名/网址/IP/网段）列，或每行一个目标；空行和 # 注释会被忽略');
+        return;
+    }
+    if (uniq.length > 200 && !confirm('共 ' + uniq.length + ' 个目标，逐个扫描耗时较长，是否继续导入？')) return;
+    const ta = document.getElementById('job-targets');
+    const cur = ta.value.trimEnd();
+    ta.value = (cur ? cur + NL : '') + uniq.join(NL);
+    alert('已导入 ' + uniq.length + ' 个目标到「批量测绘任务」' + (extra || ''));
+}
+
+async function importSmartJobFile(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const name = (f.name || '').toLowerCase();
+    if (name.endsWith('.txt')) {
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            const rows = (e.target.result || '').split(String.fromCharCode(10))
+                .map(function (x) { return x.trim(); })
+                .filter(function (x) { return x && x.charAt(0) !== '#' && !x.startsWith('//'); });
+            appendJobLines(rows, '（来自 TXT 目标清单）');
+            input.value = '';
+        };
+        reader.readAsText(f, 'utf-8');
+        return;
+    }
+    const fd = new FormData();
+    fd.append('file', f);
+    toast('正在解析文件，名录会自动补全官网...', 'info');
+    try {
+        const res = await api('/api/scan-jobs/import-smart', { method: 'POST', body: fd });
+        if (res.mode === 'targets') {
+            appendJobLines(res.lines || [], '（导入目标清单）');
+        } else {
+            rosterJob = res.job_id;
+            document.getElementById('roster-status').textContent = '名录采集中 0 / ' + res.total;
+            if (rosterTimer) clearInterval(rosterTimer);
+            rosterTimer = setInterval(rosterPoll, 2000);
+            rosterPoll();
+        }
+    } catch (e) {
+        toast('导入失败：' + e.message, 'danger');
+    }
+    input.value = '';
+}
+
+async function cityAssetDiscover() {
+    const city = (document.getElementById('city-asset-name').value || '').trim();
+    if (!city) { toast('请输入城市，如 长沙', 'info'); return; }
+    const limit = document.getElementById('city-asset-limit').value || '20';
+    const box = document.getElementById('city-asset-box');
+    box.style.display = 'block';
+    box.innerHTML = '<span class="small text-muted">查询中...</span>';
+    try {
+        const d = await api('/api/osint/city-assets?city=' + encodeURIComponent(city) + '&limit=' + limit);
+        const rows = (d.orgs || []).map(function (o) {
+            const prods = (o.products || []).map(function (p) { return escapeHtml(p); }).join('、') || '-';
+            return '<tr><td>' + escapeHtml(o.org) + '</td><td><small>' + prods + '</small></td></tr>';
+        }).join('');
+        const html = '<div class="small text-muted mb-1">共查到 ' + (d.checked || 0) + ' 家单位</div>' +
+            '<div style="max-height:340px;overflow:auto;"><table class="table table-sm" style="font-size:12px;">' +
+            '<thead><tr><th style="width:38%;">单位名称</th><th>备案应用 / 模型</th></tr></thead><tbody>' +
+            (rows || '<tr><td colspan="2" class="text-muted">没有找到相关单位</td></tr>') + '</tbody></table></div>';
+        box.innerHTML = html;
+    } catch (e) {
+        box.innerHTML = '<span class="small text-danger">查询失败：' + escapeHtml(e.message) + '</span>';
+    }
+}
+</script>
+{% endblock %}

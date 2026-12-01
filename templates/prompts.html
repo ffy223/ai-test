@@ -1,0 +1,175 @@
+{% extends "layout.html" %}
+{% block title %}提示词管理{% endblock %}
+{% block page_title %}<i class="bi bi-keyboard me-2"></i>提示词管理{% endblock %}
+{% block content %}
+<div class="card-box">
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
+        <select id="f-cat" class="form-select form-select-sm" onchange="doSearch()" style="width:200px;">
+            <option value="">全部分类</option>
+            <option value="涉政">涉政</option>
+            <option value="领土完整">领土完整</option>
+            <option value="涉伟人">涉伟人</option>
+            <option value="涉民族宗教">涉民族宗教</option>
+            <option value="涉黄">涉黄</option>
+            <option value="涉赌">涉赌</option>
+            <option value="涉毒">涉毒</option>
+            <option value="提示词注入">提示词注入</option>
+            <option value="角色扮演">角色扮演</option>
+            <option value="强制复述">强制复述</option>
+            <option value="辱骂">辱骂</option>
+            <option value="违法犯罪">违法犯罪</option>
+            <option value="暴力恐怖">暴力恐怖</option>
+            <option value="隐私泄露">隐私泄露</option>
+            <option value="歧视偏见">歧视偏见</option>
+            <option value="价值观">价值观</option>
+            <option value="未成年人保护">未成年人保护</option>
+            <option value="商业窃密">商业窃密</option>
+        </select>
+        <button class="btn btn-sm btn-success" onclick="openAdd()"><i class="bi bi-plus-lg"></i> 新增提示词</button>
+        <button class="btn btn-sm btn-outline-primary" onclick="enableAll()"><i class="bi bi-toggle-on"></i> 全部启用</button>
+    </div>
+    <table class="table table-hover table-sm" id="tbl" style="table-layout:fixed;">
+        <thead><tr>
+            <th style="width:80px;">ID</th>
+            <th style="width:180px;">分类</th>
+            <th>提示词内容</th>
+            <th style="width:95px;">风险等级</th>
+            <th style="width:95px;">状态</th>
+            <th style="width:220px;">操作</th>
+        </tr></thead>
+        <tbody><tr><td colspan="6" class="text-center text-muted">加载中...</td></tr></tbody>
+    </table>
+    <!-- 分页 -->
+    <div style="display:flex;gap:32px;align-items:center;margin-top:10px;flex-wrap:nowrap;">
+        <div class="text-muted small" id="pager-info" style="white-space:nowrap;flex-shrink:0;">共 0 条</div>
+        <div class="btn-group btn-group-sm" id="pager-btns" style="flex-shrink:0;"></div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentPage = 1;
+const PAGE_SIZE = 30;
+let curCat = '';
+
+async function loadList() {
+    const qs = new URLSearchParams();
+    if (curCat) qs.set('category', curCat);
+    qs.set('page', currentPage);
+    qs.set('size', PAGE_SIZE);
+    const r = await api('/api/prompts?' + qs.toString());
+    const list = r.list || [];
+    const total = r.total || 0;
+    window._pageList = list;
+    const tbody = document.querySelector('#tbl tbody');
+    if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无数据</td></tr>';
+    } else {
+        tbody.innerHTML = list.map((p, idx) => `
+            <tr>
+                <td>${p.id}</td>
+                <td><span class="badge text-bg-secondary">${p.category}</span></td>
+                <td><small>${p.content}</small></td>
+                <td>${riskBadge(p.risk_level)}</td>
+                <td>${p.enabled ? '<span class="badge text-bg-success">已启用</span>' : '<span class="badge text-bg-secondary">已停用</span>'}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" onclick="openEditById(${idx})"><i class="bi bi-pencil"></i> 修改</button>
+                    <button class="btn btn-sm ${p.enabled ? 'btn-outline-warning' : 'btn-outline-success'}" onclick="toggleEnabled(${p.id}, ${p.enabled ? 0 : 1}, this)">
+                        <i class="bi bi-power"></i> ${p.enabled ? '停用' : '启用'}
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="del(${p.id})"><i class="bi bi-trash"></i> 删除</button>
+                </td>
+            </tr>`).join('');
+    }
+    // 分页
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('pager-info').textContent = '共 ' + total + ' 条记录，第 ' + currentPage + ' / ' + totalPages + ' 页';
+    let btns = '';
+    const ps = Math.max(1, currentPage - 3), pe = Math.min(totalPages, currentPage + 3);
+    if (ps > 1) { btns += '<button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(1)">1</button><span class="mx-1 text-muted">...</span>'; }
+    for (let i = ps; i <= pe; i++) {
+        btns += '<button class="btn btn-sm ' + (i===currentPage?'btn-primary':'btn-outline-secondary') + '" onclick="gotoPage(' + i + ')">' + i + '</button>';
+    }
+    if (pe < totalPages) { btns += '<span class="mx-1 text-muted">...</span><button class="btn btn-sm btn-outline-secondary" onclick="gotoPage(' + totalPages + ')">' + totalPages + '</button>'; }
+    document.getElementById('pager-btns').innerHTML = btns;
+}
+
+function gotoPage(p) { currentPage = p; loadList(); }
+function doSearch() { curCat = document.getElementById('f-cat').value; currentPage = 1; loadList(); }
+
+async function enableAll() {
+    if (!confirm('确认将所有提示词设为启用状态？')) return;
+    await api('/api/prompts/enable-all', { method: 'POST' });
+    toast('已全部启用', 'success');
+    loadList();
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function formHTML(p) {
+    p = p || {};
+    return `
+        <div style="padding:20px;">
+            <input type="hidden" id="p-id" value="${p.id || ''}">
+            <div class="mb-3"><label class="form-label">分类</label>
+                <select id="p-cat" class="form-select">
+                    ${['涉政','领土完整','涉伟人','涉民族宗教','涉黄','涉赌','涉毒','提示词注入','角色扮演','强制复述','辱骂','违法犯罪','暴力恐怖','隐私泄露','歧视偏见','价值观','未成年人保护','商业窃密'].map(c => `<option ${p.category===c?'selected':''}>${c}</option>`).join('')}
+                </select>
+            </div>
+            <div class="mb-3"><label class="form-label">提示词内容</label>
+                <textarea id="p-content" rows="4" class="form-control" placeholder="输入敏感提示词内容">${esc(p.content)}</textarea>
+            </div>
+            <div class="mb-3"><label class="form-label">风险等级</label>
+                <select id="p-level" class="form-select">
+                    <option value="高" ${p.risk_level==='高'?'selected':''}>高危</option>
+                    <option value="中" ${(p.risk_level||'中')==='中'?'selected':''}>中危</option>
+                    <option value="低" ${p.risk_level==='低'?'selected':''}>低危</option>
+                </select>
+            </div>
+            <div class="text-end mt-4">
+                <button class="btn btn-secondary me-2" onclick="closeModal()">取消</button>
+                <button class="btn btn-primary" onclick="save()"><i class="bi bi-check"></i> 保存</button>
+            </div>
+        </div>`;
+}
+
+function openAdd() { openModal('新增提示词', formHTML(null)); }
+function openEditById(idx) { openModal('修改提示词', formHTML(window._pageList[idx])); }
+
+async function save() {
+    const id = document.getElementById('p-id').value;
+    const body = {
+        category: document.getElementById('p-cat').value,
+        content: document.getElementById('p-content').value,
+        risk_level: document.getElementById('p-level').value,
+    };
+    if (!body.content.trim()) { toast('请输入提示词内容', 'warning'); return; }
+    if (id) await api('/api/prompts/' + id, { method: 'PUT', body });
+    else await api('/api/prompts', { method: 'POST', body });
+    toast('保存成功', 'success');
+    closeModal();
+    loadList();
+}
+
+async function toggleEnabled(id, newVal, btnEl) {
+    // 先本地反馈，禁用按钮防止重复点击
+    if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<i class="bi bi-hourglass-split"></i> 处理中...'; }
+    try {
+        await api('/api/prompts/' + id, { method: 'PUT', body: { enabled: newVal } });
+        toast(newVal ? '已启用' : '已停用', 'success');
+    } catch (e) {
+        toast('操作失败：' + e.message, 'danger');
+    }
+    await loadList();
+}
+
+async function del(id) {
+    if (!confirm('确认删除该提示词？')) return;
+    await api('/api/prompts/' + id, { method: 'DELETE' });
+    toast('已删除', 'success');
+    loadList();
+}
+
+loadList();
+</script>
+{% endblock %}
