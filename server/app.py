@@ -167,6 +167,10 @@ def _check_admin_password(pwd):
         return False
 
 
+# 启动时完成口令哈希初始化/旧明文迁移，首次运行会打印随机初始密码
+_ensure_admin_password_hash()
+
+
 def _sess_epoch():
     try:
         return str(m.get_setting("session_epoch", "1") or "1")
@@ -3471,7 +3475,7 @@ def api_osint_settings():
 @app.route("/api/osint/fofa", methods=["POST"])
 def api_osint_fofa():
     if not osint.fofa_configured():
-        return jsonify({"code": 1, "msg": "未配置 FOFA_KEY：请在 new-chat/.env.local 添加 FOFA_KEY=你的key 后重启服务"}), 400
+        return jsonify({"code": 1, "msg": "未配置 FOFA_KEY：请在项目根目录 .env.local 添加 FOFA_KEY=你的key 后重启服务"}), 400
     body = request.get_json(force=True) or {}
     query = (body.get("query") or "").strip()
     if not query:
